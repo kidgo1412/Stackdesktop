@@ -130,6 +130,7 @@ namespace DesktopStacks
 
         static void OpenLocation(string path)
         {
+            if (path.Contains('"')) return; // a quote would end the argument
             try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }); }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Desktop Stacks"); }
         }
@@ -139,6 +140,7 @@ namespace DesktopStacks
             string dir = Directory.Exists(path) ? path : System.IO.Path.GetDirectoryName(path);
             if (string.IsNullOrEmpty(dir)) return;
             dir = dir.TrimEnd('\\');
+            if (dir.Contains('"')) return;
             try { Process.Start(new ProcessStartInfo("wt.exe", $"-d \"{dir}\"") { UseShellExecute = true }); }
             catch (Exception)
             {

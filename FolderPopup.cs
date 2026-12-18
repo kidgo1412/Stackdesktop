@@ -1284,6 +1284,9 @@ namespace DesktopStacks
         }
 
         /// Files dropped on a stack's taskbar button (passed on by the launcher): into that folder, like a drop on a folder.
+        // Only a folder that has a taskbar stack (or is a bag) takes files from outside: nothing else may be written to by a message.
+        static bool IsOurStack(string folder) => Bag.Is(folder) || StackNotify._buttonOf.ContainsKey(folder.TrimEnd('\\'));
+
         public static void DropOnStack(string folder, string[] files)
         {
             if (Bag.Is(folder)) { Bag.Add(folder, files); return; } // "Send to > <bag>"
@@ -1331,7 +1334,7 @@ namespace DesktopStacks
             {
                 if (!multi) items.Add(new() { Glyph = "\uE838", Text = AppSettings.L("Mở vị trí file", "Open file location"), Run = () =>
                 {
-                    System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+                    if (!path.Contains('"')) System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
                     Close();
                 } });
                 items.Add(new() { Glyph = "\uE711", Text = AppSettings.L("Bỏ khỏi bag", "Remove from bag"), Shortcut = "Del", Run = () => RemoveFromBag(paths) });
@@ -1521,13 +1524,14 @@ namespace DesktopStacks
             {
                 if (msg != WM_COPYDATA) return IntPtr.Zero;
                 var cds = Marshal.PtrToStructure<COPYDATASTRUCT>(l);
+                if (cds.cbData <= 0 || cds.cbData > 65536 || cds.lpData == IntPtr.Zero) return IntPtr.Zero; // not from our launcher
                 string text = Marshal.PtrToStringUni(cds.lpData, cds.cbData / 2);
                 if (cds.dwData == (IntPtr)2) // "folder\nfile\nfile...": files dropped on the stack's taskbar button
                 {
                     var parts = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-                    if (parts.Length > 1) Application.Current.Dispatcher.BeginInvoke(() => DropOnStack(parts[0], parts[1..]));
+                    if (parts.Length > 1 && IsOurStack(parts[0])) Application.Current.Dispatcher.BeginInvoke(() => DropOnStack(parts[0], parts[1..]));
                 }
-                else Application.Current.Dispatcher.BeginInvoke(() => Toggle(text));
+                else if (text.Length < 1024 && !text.Contains('\n')) Application.Current.Dispatcher.BeginInvoke(() => Toggle(text));
                 handled = true;
                 return (IntPtr)1;
             });

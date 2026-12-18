@@ -4,6 +4,15 @@ Versions follow [Semantic Versioning](https://semver.org). Downloads are on the 
 
 Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed from the development notes so the history is easy to follow.
 
+## [1.0.5] - 2026-12-18
+
+### Security
+- Launcher: fixed a buffer overflow with very long folder paths; it now only talks to the `DesktopStacks.exe` next to it.
+- The app ignores malformed or oversized messages and only accepts dropped files for its own taskbar stacks and bags.
+- Paths with a quote character are no longer passed to Explorer / Terminal.
+- The crash dump `hang.dmp` is deleted after 7 days.
+- Release notes list the SHA-256 of each zip.
+
 ## [1.0.4] - 2026-12-18
 
 - About: modify some wording.

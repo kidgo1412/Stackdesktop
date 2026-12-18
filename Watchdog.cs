@@ -20,6 +20,8 @@ namespace DesktopStacks
 
         static void Run(Dispatcher ui)
         {
+            // A dump is a copy of the app's memory (file names, clipboard): keep it a week, then delete it.
+            try { var old = Path.Combine(Dir, "hang.dmp"); if (File.Exists(old) && (DateTime.Now - File.GetLastWriteTime(old)).TotalDays > 7) File.Delete(old); } catch (Exception) { }
             long stuckSince = 0, last = Environment.TickCount64;
             bool dumped = false;
             var nextHealth = DateTime.Now;
