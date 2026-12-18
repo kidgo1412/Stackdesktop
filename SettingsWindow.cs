@@ -497,10 +497,16 @@ namespace DesktopStacks
                 (L("Bấm / bấm đúp file", "Click / double-click"), L("Chọn / mở file. Enter cũng mở.", "Select / open the file. Enter opens too.")),
                 (L("Ctrl / Shift + bấm", "Ctrl / Shift + click"), L("Chọn nhiều file. Ctrl+A chọn tất cả; kéo trên chỗ trống để quét chọn.", "Select several files. Ctrl+A selects all; drag on empty space to select an area.")),
                 (L("Kéo file", "Drag files"), L("Kéo ra app khác, hoặc thả vào thư mục / Thùng rác. Giữ Ctrl để copy.", "Drag into another app, or onto a folder / the Recycle Bin. Hold Ctrl to copy.")),
-                (L("Gõ tên file", "Type a name"), L("Nhảy tới file có tên đó.", "Jumps to the file with that name.")),
+                (L("Gõ tên file", "Type a name"), L("Mở bảng tìm kiếm (xem phần Tìm kiếm).", "Opens the search panel (see Search below).")),
                 (L("Phím", "Keys"), L("Mũi tên di chuyển, F2 đổi tên, Delete xóa, Ctrl+C / X / V, Alt+Enter thuộc tính.", "Arrows move, F2 renames, Delete deletes, Ctrl+C / X / V, Alt+Enter properties.")),
                 (L("Ctrl + lăn chuột", "Ctrl + scroll"), L("Đổi cỡ icon.", "Changes the icon size.")),
                 (L("Chuột phải", "Right-click"), L("Menu file kiểu Windows 11; trên stack: sắp xếp, nhóm theo, cắt / copy / xóa cả stack.", "Windows 11 style file menu; on a stack: sort, group by, cut / copy / delete the whole stack.")))));
+
+            root.Children.Add(Card(L("Tìm kiếm", "Search"), Guide(
+                (L("Gõ trên desktop", "Type on the desktop"), L("Liệt kê mọi file khớp từ tất cả stack. ↑ ↓ chọn, Enter mở, Esc đóng.", "Lists every match from all stacks. Up / Down choose, Enter opens, Esc closes.")),
+                (L("Lọc", "Filter"), L(":xlsx lọc theo đuôi, :folder lọc theo loại; chỉ gõ : để xem file mới sửa gần đây.", ":xlsx filters by extension, :folder by kind; just : lists recent files.")),
+                (L("Nút cuối dòng", "Row buttons"), L("Chạy admin, mở vị trí, Terminal, xoá… (chọn ở Cài đặt > Tìm kiếm). Chuột phải: menu đầy đủ. Kéo kết quả ra ngoài để copy.", "Run as admin, location, Terminal, delete… (pick in Settings > Search). Right-click for the full menu. Drag a result out to copy it.")),
+                (L("Chọn nhiều", "Select several"), L("Ctrl / Shift + bấm hoặc Shift + ↑ ↓. Ctrl+Enter mở vị trí, Ctrl+Shift+Enter mở Terminal, Delete xoá.", "Ctrl / Shift + click or Shift + Up / Down. Ctrl+Enter opens the location, Ctrl+Shift+Enter Terminal, Delete deletes.")))));
 
             root.Children.Add(Card(L("Stack trên taskbar", "Taskbar stacks"), Guide(
                 (L("Tạo stack", "Make a stack"), L("Tab Taskbar > Chọn folder…, hoặc chuột phải một thư mục trên desktop > Make taskbar stack. Rồi kéo shortcut vừa tạo thả vào taskbar để ghim.",

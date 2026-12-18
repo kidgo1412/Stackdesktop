@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org). Downloads are on the 
 
 Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed from the development notes so the history is easy to follow.
 
+## [1.0.1] - 2026-12-18
+
+### Changed
+- Settings > About: the guide now covers search (typing, `:` filters, row buttons, multi-select) and the "Type a name" line points to the search panel.
+
 ## [1.0.0] - 2026-12-18 (first release)
 
 Type-to-search rework and the first downloadable build.
