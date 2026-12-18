@@ -44,6 +44,8 @@ namespace DesktopStacks
                 : new Theme { Text = B(255, 255, 255, 255), Dim = B(255, 160, 160, 160), Hover = B(22, 255, 255, 255), Line = B(255, 61, 61, 61) };
         }
 
+        public static bool IsOpen => _open != null;
+
         public static void Close()
         {
             if (_open != null) _open.IsOpen = false;

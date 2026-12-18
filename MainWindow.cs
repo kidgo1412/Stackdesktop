@@ -32,7 +32,7 @@ namespace DesktopStacks
         public readonly TranslateTransform Shift = new();
     }
 
-    class MainWindow : Window
+    partial class MainWindow : Window
     {
         const double Pad = 16;
         // Geometry follows the settings: icon size, and name under or beside the icon.
@@ -1571,13 +1571,7 @@ namespace DesktopStacks
             var file = _selected != null && _sel.Contains(_selected) && !_selected.IsStack && !_selected.Removing ? _selected : null;
 
             if (e.Key == Key.Escape && _typedBox is { IsOpen: true }) { EndTyped(); e.Handled = true; return; } // also "no match" and the select-style box
-            if (_spBox is { IsOpen: true } && !ctrl && e.Key is Key.Up or Key.Down or Key.Enter)
-            {
-                if (e.Key == Key.Enter) OpenSearchHit(_spSel);
-                else MoveSearchSel(e.Key == Key.Down ? 1 : -1);
-                e.Handled = true;
-                return;
-            }
+            if (_spBox is { IsOpen: true } && HandleSearchKey(e)) { e.Handled = true; return; }
             if (ctrl && e.Key == Key.V) { Paste(); e.Handled = true; return; }
             if (e.Key == Key.Escape)
             {
@@ -1823,7 +1817,7 @@ namespace DesktopStacks
                 };
                 System.Windows.Documents.TextElement.SetFontFamily(_typedBox.Child, new FontFamily("Segoe UI Variable Text, Segoe UI"));
                 _typedBox.Opened += (s, e) => Win11Menu.Acrylic(_typedBox);
-                _typedEnd.Tick += (s, e) => EndTyped();
+                _typedEnd.Tick += (s, e) => { if (!Win11Menu.IsOpen) EndTyped(); };
                 Closed += (s, e) => EndTyped();
             }
             _typedText.Text = _typed;
@@ -1837,95 +1831,6 @@ namespace DesktopStacks
             _typedEnd.Stop();
             _typedEnd.Interval = TimeSpan.FromSeconds(SearchPanelOn ? 8 : 1.5);
             _typedEnd.Start();
-        }
-
-        // ---- search panel (Settings > Desktop > Type-to-search style): every match of the typed text, whatever stack it is in ----
-        System.Windows.Controls.Primitives.Popup _spBox;
-        StackPanel _spRows;
-        ScrollViewer _spScroll;
-        List<DItem> _spItems = new();
-        int _spSel;
-        // "Select on desktop" only exists with spread stacks; panel / auto stacks always search in the search panel.
-        static bool SearchPanelOn => S.StackOpen != 0 || S.SearchStyle == 1;
-        const double SpRow = 36;
-        double SpMaxRows => Math.Max(3, Math.Min(S.SearchRows, Math.Floor((ActualHeight - 44 - 12 - 8 - 24) / SpRow))); // never taller than the screen
-        static double SpW => Math.Min(S.SearchWidth, 900);
-
-        void UpdateSearchPanel()
-        {
-            if (_typed.Length == 0) { _spBox?.SetCurrentValue(System.Windows.Controls.Primitives.Popup.IsOpenProperty, false); ShowTyped(""); return; }
-            var cmp = System.Globalization.CultureInfo.CurrentCulture.CompareInfo;
-            const System.Globalization.CompareOptions Loose = System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace;
-            var all = Kinds.Groups.SelectMany(k => Sorted(_items.Where(i => Kinds.GroupOf(i) == k))).ToList();
-            // Names that start with the text first, then names that contain it
-            _spItems = all.Where(i => cmp.IsPrefix(i.Name, _typed, Loose)).Concat(all.Where(i => !cmp.IsPrefix(i.Name, _typed, Loose) && cmp.IndexOf(i.Name, _typed, Loose) >= 0)).ToList();
-            ShowTyped(_spItems.Count == 0 ? AppSettings.L("không thấy", "no match") : AppSettings.L($"{_spItems.Count} tệp", $"{_spItems.Count} files"));
-            if (_spItems.Count == 0) { if (_spBox != null) _spBox.IsOpen = false; return; }
-
-            bool light = Win11Menu.IsLight();
-            var fg = light ? Brushes.Black : Brushes.White;
-            if (_spBox == null)
-            {
-                _spRows = new StackPanel();
-                _spScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _spRows, Margin = new Thickness(6) };
-                var border = new Border { Width = SpW, Background = Brushes.Transparent, Child = _spScroll };
-                border.MouseMove += (s, e) => { _typedEnd.Stop(); _typedEnd.Start(); };
-                _spBox = new System.Windows.Controls.Primitives.Popup
-                {
-                    Placement = System.Windows.Controls.Primitives.PlacementMode.Relative, PlacementTarget = _canvas, StaysOpen = true, Child = border,
-                };
-                System.Windows.Documents.TextElement.SetFontFamily(border, new FontFamily("Segoe UI Variable Text, Segoe UI"));
-                _spBox.Opened += (s, e) => Win11Menu.Acrylic(_spBox);
-            }
-            ((FrameworkElement)_spScroll.Parent).Width = SpW;
-            _spRows.Children.Clear();
-            for (int n = 0; n < _spItems.Count; n++)
-            {
-                int idx = n;
-                var it = _spItems[n];
-                var name = new TextBlock { Text = it.Name, Foreground = fg, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-                var kind = new TextBlock { Text = Kinds.Label(Kinds.GroupOf(it)), Foreground = fg, Opacity = 0.55, FontSize = 12, Margin = new Thickness(12, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
-                var img = new Image { Width = 24, Height = 24, Margin = new Thickness(8, 0, 10, 0), Source = IconOf(it) };
-                var row = new DockPanel { Height = SpRow };
-                DockPanel.SetDock(img, Dock.Left); DockPanel.SetDock(kind, Dock.Right);
-                row.Children.Add(img); row.Children.Add(kind); row.Children.Add(name);
-                var host = new Border { CornerRadius = new CornerRadius(6), Child = row, Background = Brushes.Transparent, Tag = idx };
-                host.MouseEnter += (s, e) => { _spSel = idx; PaintSearchSel(false); };
-                host.MouseLeftButtonUp += (s, e) => { OpenSearchHit(idx); e.Handled = true; };
-                _spRows.Children.Add(host);
-            }
-            _spSel = 0;
-            PaintSearchSel(true);
-            double h = Math.Min(_spItems.Count, SpMaxRows) * SpRow + 12;
-            _spScroll.Height = h - 12;
-            _spScroll.ScrollToTop();
-            _spBox.HorizontalOffset = (ActualWidth - SpW) / 2;
-            _spBox.VerticalOffset = S.SearchTop ? 12 + 44 + 8 : ActualHeight - 44 - 12 - 8 - h;
-            _spBox.IsOpen = true;
-        }
-
-        void PaintSearchSel(bool scroll)
-        {
-            var c = AppSettings.Accent();
-            for (int n = 0; n < _spRows.Children.Count; n++)
-                ((Border)_spRows.Children[n]).Background = n == _spSel ? new SolidColorBrush(Color.FromArgb(70, c.R, c.G, c.B)) : Brushes.Transparent;
-            if (scroll && _spSel < _spRows.Children.Count) ((FrameworkElement)_spRows.Children[_spSel]).BringIntoView();
-            _typedEnd.Stop(); _typedEnd.Start();
-        }
-
-        void MoveSearchSel(int d)
-        {
-            if (_spItems.Count == 0) return;
-            _spSel = (_spSel + d + _spItems.Count) % _spItems.Count;
-            PaintSearchSel(true);
-        }
-
-        void OpenSearchHit(int i)
-        {
-            if (i < 0 || i >= _spItems.Count) return;
-            var path = _spItems[i].Path;
-            EndTyped();
-            Open(new[] { path });
         }
 
         void EndTyped()

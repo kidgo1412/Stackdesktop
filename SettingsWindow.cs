@@ -206,6 +206,21 @@ namespace DesktopStacks
                 p.Children.Add(Setting("", L("Độ rộng bảng tìm kiếm", "Search panel width"), L("Rộng hơn để vừa tên file dài", "Wider to fit long file names"),
                     ShadowSlider(320, 900, 20, s.SearchWidth, " px", v => AppSettings.Update(x => x.SearchWidth = v))));
             if (s.StackOpen != 0 || s.SearchStyle == 1)
+            {
+                Header(p, L("Nút ở cuối mỗi kết quả tìm kiếm", "Search result buttons"));
+                (int bit, string glyph, string vi, string en)[] acts =
+                {
+                    (1, "\uE7EF", "Chạy với quyền quản trị", "Run as administrator"), (2, "\uE838", "Mở vị trí file", "Open file location"),
+                    (4, "\uE756", "Mở trong Terminal", "Open in Terminal"), (8, "\uE8C8", "Sao chép đường dẫn", "Copy as path"),
+                    (16, "\uE74D", "Xoá (Thùng rác)", "Delete (Recycle Bin)"), (32, "\uE946", "Thuộc tính", "Properties"),
+                };
+                foreach (var a in acts)
+                {
+                    int bit = a.bit;
+                    p.Children.Add(Setting(a.glyph, L(a.vi, a.en), null, Toggle((s.SearchActions & bit) != 0, on => AppSettings.Update(x => x.SearchActions = on ? x.SearchActions | bit : x.SearchActions & ~bit))));
+                }
+            }
+            if (s.StackOpen != 0 || s.SearchStyle == 1)
                 p.Children.Add(Setting("", L("Số dòng bảng tìm kiếm", "Search panel length"), L("Số kết quả hiện trước khi cuộn", "Results shown before it scrolls"),
                     ShadowSlider(4, 24, 1, s.SearchRows, L(" dòng", " rows"), v => AppSettings.Update(x => x.SearchRows = v))));
         }
