@@ -6,6 +6,8 @@
 
 Standalone WPF app (.NET 8). English and Tiếng Việt.
 
+Built by Nguyen Duc with the help of [Claude](https://claude.ai) (Anthropic).
+
 ## Install
 
 1. Download `DesktopStacks-<version>-win-x64.zip` from the **[latest release](https://github.com/kidgo1412/Stackdesktop/releases/latest)**.
