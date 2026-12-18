@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org). Downloads are on the 
 
 Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed from the development notes so the history is easy to follow.
 
+## [1.0.4] - 2026-12-18
+
+### Changed
+- Removed the macOS references from the app: the About intro describes the app on its own terms, and the tray icon-position options are now just "Left" / "Right".
+
 ## [1.0.3] - 2026-12-18
 
 ### Added

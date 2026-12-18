@@ -151,8 +151,8 @@ namespace DesktopStacks
             {
                 menu.Add(new() { Glyph = "", Text = L("Vị trí icon", "Icon position"), Sub = () => new List<MenuItemSpec>
                 {
-                    Choice(L("Bên phải (Mac)", "Right (Mac)"), !s.AlignLeft, x => x.AlignLeft = false),
-                    Choice(L("Bên trái (Windows)", "Left (Windows)"), s.AlignLeft, x => x.AlignLeft = true),
+                    Choice(L("Bên phải", "Right"), !s.AlignLeft, x => x.AlignLeft = false),
+                    Choice(L("Bên trái", "Left"), s.AlignLeft, x => x.AlignLeft = true),
                 } });
                 menu.Add(new() { Glyph = "", Text = L("Cỡ icon", "Icon size"), Sub = () => new List<MenuItemSpec>
                 {

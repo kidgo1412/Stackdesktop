@@ -466,10 +466,10 @@ namespace DesktopStacks
             intro.Children.Add(new TextBlock { Text = L("Người tạo: ", "Created by ") + "Nguyen Duc", Foreground = DimBrush, FontSize = 12, Margin = new Thickness(0, 2, 0, 8) });
             intro.Children.Add(new TextBlock
             {
-                Text = L("Gom các file trên desktop thành từng chồng (stack) theo loại hoặc theo ngày, giống Stacks của macOS, cho desktop gọn gàng. "
-                       + "Ngoài ra có thể ghim một thư mục bất kỳ lên taskbar: bấm vào là thư mục sổ ra dạng lưới, danh sách hoặc hình quạt, như thư mục trên Dock của Mac.",
-                         "Groups the files on your desktop into stacks by kind or by date, like macOS Stacks, so the desktop stays tidy. "
-                       + "You can also pin any folder to the taskbar: click it and the folder pops up as a grid, a list or a fan, like a folder on the Mac Dock."),
+                Text = L("Gom các file trên desktop thành từng chồng (stack) theo loại hoặc theo ngày để desktop luôn gọn gàng, và tìm file chỉ bằng cách gõ tên. "
+                       + "Ngoài ra có thể ghim một thư mục bất kỳ lên taskbar: bấm vào là thư mục sổ ra dạng lưới, danh sách hoặc hình quạt.",
+                         "Groups the files on your desktop into stacks by kind or by date so the desktop stays tidy, and finds any file as you type. "
+                       + "You can also pin any folder to the taskbar: click it and the folder pops up as a grid, a list or a fan."),
                 Foreground = TextBrush, FontSize = 13, TextWrapping = TextWrapping.Wrap,
             });
             root.Children.Add(intro);
