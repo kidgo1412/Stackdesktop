@@ -120,13 +120,21 @@ namespace DesktopStacks
         }
 
         /// A desktop stack opened as a panel beside its tile. `select`: the item to select (type-to-jump), `rename`: and rename it (New folder).
-        public static void ShowGroup(string desktop, Group group, string select = null, bool rename = false)
+        public static void ShowGroup(string desktop, Group group, string select = null, bool rename = false, IReadOnlyList<string> also = null)
         {
             _open?.Close();
             var p = new FolderPopup(desktop, null, group);
             _open = p;
             p.Show();
-            if (select != null) p.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => p.SelectOnOpen(select, rename, 0));
+            if (select != null) p.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => p.SelectOnOpen(select, rename, 0, also));
+        }
+
+        /// Select these items of the open panel of this stack (search matches).
+        public static void SelectGroup(string key, IReadOnlyList<string> paths)
+        {
+            var p = _open;
+            if (p == null || !p._group || p._groupKey != key || p._closing) return;
+            p.SelectOnOpen(paths[0], false, 0, paths);
         }
 
         /// The desktop rescanned: the open panel of this stack shows the new list (closes when the stack is gone).
@@ -144,15 +152,16 @@ namespace DesktopStacks
             _groupPaths.Select(p => Directory.Exists(p) ? new DirectoryInfo(p) : File.Exists(p) ? (FileSystemInfo)new FileInfo(p) : null).Where(i => i != null).ToList();
 
         // Cells of big lists are added in chunks at Background priority: wait until the item has its cell.
-        void SelectOnOpen(string path, bool rename, int tries)
+        void SelectOnOpen(string path, bool rename, int tries, IReadOnlyList<string> also = null)
         {
             if (_isClosed) return;
-            if (!_cells.TryGetValue(path, out var cell))
+            if (!_cells.TryGetValue(path, out var cell) || also != null && tries < 50 && also.Any(x => !_cells.ContainsKey(x)))
             {
-                if (tries < 50) Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => SelectOnOpen(path, rename, tries + 1));
+                if (tries < 50) Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => SelectOnOpen(path, rename, tries + 1, also));
                 return;
             }
-            _sel.Clear(); _sel.Add(path); _selAnchor = _focusPath = path;
+            _sel.Clear(); _sel.Add(path);
+            if (also != null) foreach (var x in also) if (_cells.ContainsKey(x)) _sel.Add(x); _selAnchor = _focusPath = path;
             RepaintAll();
             cell.BringIntoView();
             if (rename && _rename.TryGetValue(path, out var start)) start();

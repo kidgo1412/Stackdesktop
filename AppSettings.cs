@@ -23,6 +23,9 @@ namespace DesktopStacks
         public int ShadowLevel { get; set; } = 50; // name shadow, % (0 = none, 50 = one full shadow, 100 = two stacked)
         public int ShadowBlur { get; set; } = 3;        // name shadow blur, px (0 = sharp)
         public bool SearchTop { get; set; }    // search box at the top of the screen; false = just above the taskbar
+        public int SearchStyle { get; set; } = 1; // typing on the desktop: 0 selects the files on the desktop, 1 lists every match in a search panel
+        public int SearchRows { get; set; } = 8;    // rows of the search panel shown before it scrolls
+        public int SearchWidth { get; set; } = 420; // width of the search panel, DIPs
         public bool GroupByDate { get; set; }   // stacks by date modified instead of by kind
         public int StackOpen { get; set; } = 2; // desktop stacks: 0 spread (Mac), 1 panel, 2 auto (panel above PanelOver items)
         public int PanelOver { get; set; } = 12;

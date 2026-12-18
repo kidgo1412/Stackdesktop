@@ -199,6 +199,15 @@ namespace DesktopStacks
             p.Children.Add(Setting("", L("Hiện Thùng rác", "Show Recycle Bin"), null, Toggle(s.ShowBin, on => AppSettings.Update(x => x.ShowBin = on))));
             p.Children.Add(Setting("", L("Ô tìm kiếm khi gõ", "Type-to-search box"), L("Gõ tên trên desktop để nhảy tới file", "Type on the desktop to jump to a file"),
                 Dropdown(new[] { L("Phía trên", "Top"), L("Phía dưới", "Bottom") }, s.SearchTop ? 0 : 1, i => AppSettings.Update(x => x.SearchTop = i == 0))));
+            if (s.StackOpen == 0) // select-on-desktop only works when stacks spread open
+                p.Children.Add(Setting("", L("Kiểu tìm kiếm khi gõ", "Type-to-search style"), L("Bảng tìm kiếm: liệt kê mọi file khớp, desktop giữ nguyên", "Search panel: lists every match, the desktop stays as it is"),
+                    Dropdown(new[] { L("Chọn trên desktop", "Select on desktop"), L("Bảng tìm kiếm", "Search panel") }, s.SearchStyle, i => AppSettings.Update(x => x.SearchStyle = i))));
+            if (s.StackOpen != 0 || s.SearchStyle == 1)
+                p.Children.Add(Setting("", L("Độ rộng bảng tìm kiếm", "Search panel width"), L("Rộng hơn để vừa tên file dài", "Wider to fit long file names"),
+                    ShadowSlider(320, 900, 20, s.SearchWidth, " px", v => AppSettings.Update(x => x.SearchWidth = v))));
+            if (s.StackOpen != 0 || s.SearchStyle == 1)
+                p.Children.Add(Setting("", L("Số dòng bảng tìm kiếm", "Search panel length"), L("Số kết quả hiện trước khi cuộn", "Results shown before it scrolls"),
+                    ShadowSlider(4, 24, 1, s.SearchRows, L(" dòng", " rows"), v => AppSettings.Update(x => x.SearchRows = v))));
         }
 
         void Taskbar(StackPanel p)
@@ -493,7 +502,7 @@ namespace DesktopStacks
         // Name shadow sliders; the desktop follows while dragging.
         UIElement ShadowSlider(int min, int max, int step, int current, string unit, Action<int> set)
         {
-            var value = new TextBlock { Foreground = TextBrush, FontSize = 13, Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Text = current + unit };
+            var value = new TextBlock { Foreground = TextBrush, FontSize = 13, Width = 76, Margin = new Thickness(10, 0, 0, 0), TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Text = current + unit };
             var slider = new Slider
             {
                 Minimum = min, Maximum = max, TickFrequency = step, IsSnapToTickEnabled = true,

@@ -92,6 +92,11 @@ namespace DesktopStacks
             SizeChanged += (s, e) => Layout();
             PreviewKeyDown += OnKey;
             PreviewTextInput += OnType;
+            // Another app got the focus: the search box goes away (a click inside the search panel does not count).
+            Deactivated += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                if (_typedBox is { IsOpen: true } && !IsActive && !(_spBox is { IsOpen: true } && _spBox.Child.IsMouseOver)) EndTyped();
+            });
             PreviewMouseWheel += OnWheel;
             Closed += (s, e) =>
             {
@@ -862,11 +867,11 @@ namespace DesktopStacks
 
         // Open or close a stack. Icons of the items are loaded first, so the fly-out does not stutter.
         // Returns false when the stack opened as a panel (or the click closed its panel): no tiles were spread.
-        bool ToggleStack(string kind, string select = null, bool rename = false)
+        bool ToggleStack(string kind, string select = null, bool rename = false, List<string> also = null)
         {
             if (_panelKind == kind) return false; // already open as a panel (e.g. spring-open again)
             _typedKind = _springKind = null;
-            if (!_expanded.Contains(kind) && UsePanel(kind)) { OpenPanel(kind, select, rename); return false; }
+            if (!_expanded.Contains(kind) && UsePanel(kind)) { OpenPanel(kind, select, rename, also); return false; }
             if (!_expanded.Remove(kind))
             {
                 foreach (var it in _items.Where(i => Kinds.GroupOf(i) == kind)) IconOf(it);
@@ -890,7 +895,7 @@ namespace DesktopStacks
 
         List<string> PanelPaths(string kind) => Sorted(_items.Where(i => Kinds.GroupOf(i) == kind)).Select(i => i.Path).ToList();
 
-        void OpenPanel(string kind, string select, bool rename)
+        void OpenPanel(string kind, string select, bool rename, List<string> also = null)
         {
             var t = _tiles["s:" + kind];
             var a = t.PointToScreen(new Point(0, 0)); // physical px, with scrolling and the tile's own shift
@@ -899,7 +904,7 @@ namespace DesktopStacks
             int id = ++_panelId;
             Select(t);
             FolderPopup.ShowGroup(UserDesktop, new FolderPopup.Group(kind, Kinds.Label(kind), PanelPaths(kind), new Rect(a, b), !S.AlignLeft,
-                () => { if (_panelId != id) return; _panelKind = null; if (_selected == t) Select(null); }), select, rename);
+                () => { if (_panelId != id) return; _panelKind = null; if (_selected == t) Select(null); }), select, rename, also);
         }
 
         // The desktop changed (rescan, sort, grouping): the open panel follows.
@@ -1565,6 +1570,14 @@ namespace DesktopStacks
             bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
             var file = _selected != null && _sel.Contains(_selected) && !_selected.IsStack && !_selected.Removing ? _selected : null;
 
+            if (e.Key == Key.Escape && _typedBox is { IsOpen: true }) { EndTyped(); e.Handled = true; return; } // also "no match" and the select-style box
+            if (_spBox is { IsOpen: true } && !ctrl && e.Key is Key.Up or Key.Down or Key.Enter)
+            {
+                if (e.Key == Key.Enter) OpenSearchHit(_spSel);
+                else MoveSearchSel(e.Key == Key.Down ? 1 : -1);
+                e.Handled = true;
+                return;
+            }
             if (ctrl && e.Key == Key.V) { Paste(); e.Handled = true; return; }
             if (e.Key == Key.Escape)
             {
@@ -1600,11 +1613,22 @@ namespace DesktopStacks
                 e.Handled = true;
                 return;
             }
+            if (e.Key == Key.Tab && _typed.Length > 0 && _hits.Count > 1 && (Keyboard.Modifiers & ~ModifierKeys.Shift) == 0)
+            {
+                // Tab / Shift+Tab: one match at a time (same name, other type)
+                bool back = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+                _hitAt = _hitAt < 0 ? (back ? _hits.Count - 1 : 0) : (_hitAt + (back ? -1 : 1) + _hits.Count) % _hits.Count;
+                ShowTyped($"{_hitAt + 1}/{_hits.Count}");
+                SelectHit(_hits[_hitAt]);
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Back && _typed.Length > 0)
             {
                 // Vietnamese keyboards (Unikey) send Backspace + the accented letter
                 _typed = _typed[..^1];
                 ShowTyped("");
+                if (SearchPanelOn) UpdateSearchPanel();
                 e.Handled = true;
                 return;
             }
@@ -1684,6 +1708,8 @@ namespace DesktopStacks
         // ---- type a name to jump to a file ----
 
         string _typed = "";
+        List<DItem> _hits = new(); // matches of the current search (Tab steps through them)
+        int _hitAt;
         string _typedKind; // stack opened by the current search: closed again when the match moves elsewhere
 
         void OnType(object sender, TextCompositionEventArgs e)
@@ -1692,6 +1718,7 @@ namespace DesktopStacks
             if (_typed == "" && e.Text == " ") return;
             _typed += e.Text;
             e.Handled = true;
+            if (SearchPanelOn) { _hits = new(); UpdateSearchPanel(); return; }
 
             // Names that start with the text come first, then names that contain it; files on screen before
             // files in closed stacks. Accents are ignored.
@@ -1701,6 +1728,7 @@ namespace DesktopStacks
             List<DItem> Find(Func<DItem, bool> match)
             {
                 var found = all.Where(match).ToList();
+                if (_typed.Length > 1) return found; // 2+ letters: every match, also those in closed stacks
                 var shown = found.Where(i => _fileOrder.Contains("f:" + i.Path)).ToList();
                 return shown.Count > 0 ? shown : found;
             }
@@ -1714,14 +1742,53 @@ namespace DesktopStacks
             if (hits.Count == 0) hits = Find(i => cmp.IndexOf(i.Name, text, Loose) >= 0);
             if (hits.Count == 0) { ShowTyped(AppSettings.L("không thấy", "no match")); return; }
 
+            // Several files match (same name, other type): select them all; Tab then steps through them one by one.
+            _hits = hits;
+            if (text.Length > 1 && hits.Count > 1)
+            {
+                // Matches in closed stacks: spread stacks open all together; of the stacks shown as a panel, the first one opens.
+                var byGroup = hits.GroupBy(Kinds.GroupOf).ToList();
+                bool opened = false;
+                foreach (var g in byGroup)
+                    if (!_expanded.Contains(g.Key) && !UsePanel(g.Key))
+                    {
+                        foreach (var it in _items.Where(i => Kinds.GroupOf(i) == g.Key)) IconOf(it);
+                        _expanded.Add(g.Key);
+                        opened = true;
+                    }
+                if (opened) Layout();
+                var pg = byGroup.FirstOrDefault(g => !_expanded.Contains(g.Key) && UsePanel(g.Key));
+                if (pg != null)
+                {
+                    var pp = pg.Select(i => i.Path).ToList();
+                    if (_panelKind == pg.Key) FolderPopup.SelectGroup(pg.Key, pp);
+                    else ToggleStack(pg.Key, pp[0], false, pp);
+                }
+                var shownTiles = hits.Where(i => _fileOrder.Contains("f:" + i.Path)).Select(i => _tiles["f:" + i.Path]).ToList();
+                if (shownTiles.Count > 0)
+                {
+                    SetSelection(shownTiles, shownTiles[0]);
+                    EnsureVisible(shownTiles[0]);
+                    foreach (var m in shownTiles) Bounce(m);
+                }
+                _hitAt = -1;
+                ShowTyped(AppSettings.L($"{hits.Count} tệp · Tab", $"{hits.Count} files · Tab"));
+                return;
+            }
+
             // One letter moves on to the next match; more letters stay on the current file while it still matches.
             int at = hits.FindIndex(i => i.Path == _selected?.Path);
             at = at < 0 ? 0 : text.Length == 1 ? (at + 1) % hits.Count : at;
-            var hit = hits[at];
+            _hitAt = at;
             ShowTyped($"{at + 1}/{hits.Count}");
+            SelectHit(hits[at]);
+        }
 
+        void SelectHit(DItem hit)
+        {
             string key = "f:" + hit.Path;
             string group = Kinds.GroupOf(hit);
+            if (_panelKind == group) { FolderPopup.SelectGroup(group, new[] { hit.Path }); return; }
             if (_typedKind != null && _typedKind != group) { _expanded.Remove(_typedKind); _typedKind = null; Layout(); }
             if (!_fileOrder.Contains(key)) { if (!ToggleStack(group, select: hit.Path)) return; _typedKind = group; }
             var t = _tiles[key];
@@ -1768,11 +1835,102 @@ namespace DesktopStacks
             _typedBox.VerticalOffset = S.SearchTop ? Gap : ActualHeight - H - Gap;
             _typedBox.IsOpen = true;
             _typedEnd.Stop();
+            _typedEnd.Interval = TimeSpan.FromSeconds(SearchPanelOn ? 8 : 1.5);
             _typedEnd.Start();
+        }
+
+        // ---- search panel (Settings > Desktop > Type-to-search style): every match of the typed text, whatever stack it is in ----
+        System.Windows.Controls.Primitives.Popup _spBox;
+        StackPanel _spRows;
+        ScrollViewer _spScroll;
+        List<DItem> _spItems = new();
+        int _spSel;
+        // "Select on desktop" only exists with spread stacks; panel / auto stacks always search in the search panel.
+        static bool SearchPanelOn => S.StackOpen != 0 || S.SearchStyle == 1;
+        const double SpRow = 36;
+        double SpMaxRows => Math.Max(3, Math.Min(S.SearchRows, Math.Floor((ActualHeight - 44 - 12 - 8 - 24) / SpRow))); // never taller than the screen
+        static double SpW => Math.Min(S.SearchWidth, 900);
+
+        void UpdateSearchPanel()
+        {
+            if (_typed.Length == 0) { _spBox?.SetCurrentValue(System.Windows.Controls.Primitives.Popup.IsOpenProperty, false); ShowTyped(""); return; }
+            var cmp = System.Globalization.CultureInfo.CurrentCulture.CompareInfo;
+            const System.Globalization.CompareOptions Loose = System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace;
+            var all = Kinds.Groups.SelectMany(k => Sorted(_items.Where(i => Kinds.GroupOf(i) == k))).ToList();
+            // Names that start with the text first, then names that contain it
+            _spItems = all.Where(i => cmp.IsPrefix(i.Name, _typed, Loose)).Concat(all.Where(i => !cmp.IsPrefix(i.Name, _typed, Loose) && cmp.IndexOf(i.Name, _typed, Loose) >= 0)).ToList();
+            ShowTyped(_spItems.Count == 0 ? AppSettings.L("không thấy", "no match") : AppSettings.L($"{_spItems.Count} tệp", $"{_spItems.Count} files"));
+            if (_spItems.Count == 0) { if (_spBox != null) _spBox.IsOpen = false; return; }
+
+            bool light = Win11Menu.IsLight();
+            var fg = light ? Brushes.Black : Brushes.White;
+            if (_spBox == null)
+            {
+                _spRows = new StackPanel();
+                _spScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _spRows, Margin = new Thickness(6) };
+                var border = new Border { Width = SpW, Background = Brushes.Transparent, Child = _spScroll };
+                border.MouseMove += (s, e) => { _typedEnd.Stop(); _typedEnd.Start(); };
+                _spBox = new System.Windows.Controls.Primitives.Popup
+                {
+                    Placement = System.Windows.Controls.Primitives.PlacementMode.Relative, PlacementTarget = _canvas, StaysOpen = true, Child = border,
+                };
+                System.Windows.Documents.TextElement.SetFontFamily(border, new FontFamily("Segoe UI Variable Text, Segoe UI"));
+                _spBox.Opened += (s, e) => Win11Menu.Acrylic(_spBox);
+            }
+            ((FrameworkElement)_spScroll.Parent).Width = SpW;
+            _spRows.Children.Clear();
+            for (int n = 0; n < _spItems.Count; n++)
+            {
+                int idx = n;
+                var it = _spItems[n];
+                var name = new TextBlock { Text = it.Name, Foreground = fg, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                var kind = new TextBlock { Text = Kinds.Label(Kinds.GroupOf(it)), Foreground = fg, Opacity = 0.55, FontSize = 12, Margin = new Thickness(12, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+                var img = new Image { Width = 24, Height = 24, Margin = new Thickness(8, 0, 10, 0), Source = IconOf(it) };
+                var row = new DockPanel { Height = SpRow };
+                DockPanel.SetDock(img, Dock.Left); DockPanel.SetDock(kind, Dock.Right);
+                row.Children.Add(img); row.Children.Add(kind); row.Children.Add(name);
+                var host = new Border { CornerRadius = new CornerRadius(6), Child = row, Background = Brushes.Transparent, Tag = idx };
+                host.MouseEnter += (s, e) => { _spSel = idx; PaintSearchSel(false); };
+                host.MouseLeftButtonUp += (s, e) => { OpenSearchHit(idx); e.Handled = true; };
+                _spRows.Children.Add(host);
+            }
+            _spSel = 0;
+            PaintSearchSel(true);
+            double h = Math.Min(_spItems.Count, SpMaxRows) * SpRow + 12;
+            _spScroll.Height = h - 12;
+            _spScroll.ScrollToTop();
+            _spBox.HorizontalOffset = (ActualWidth - SpW) / 2;
+            _spBox.VerticalOffset = S.SearchTop ? 12 + 44 + 8 : ActualHeight - 44 - 12 - 8 - h;
+            _spBox.IsOpen = true;
+        }
+
+        void PaintSearchSel(bool scroll)
+        {
+            var c = AppSettings.Accent();
+            for (int n = 0; n < _spRows.Children.Count; n++)
+                ((Border)_spRows.Children[n]).Background = n == _spSel ? new SolidColorBrush(Color.FromArgb(70, c.R, c.G, c.B)) : Brushes.Transparent;
+            if (scroll && _spSel < _spRows.Children.Count) ((FrameworkElement)_spRows.Children[_spSel]).BringIntoView();
+            _typedEnd.Stop(); _typedEnd.Start();
+        }
+
+        void MoveSearchSel(int d)
+        {
+            if (_spItems.Count == 0) return;
+            _spSel = (_spSel + d + _spItems.Count) % _spItems.Count;
+            PaintSearchSel(true);
+        }
+
+        void OpenSearchHit(int i)
+        {
+            if (i < 0 || i >= _spItems.Count) return;
+            var path = _spItems[i].Path;
+            EndTyped();
+            Open(new[] { path });
         }
 
         void EndTyped()
         {
+            if (_spBox != null) _spBox.IsOpen = false;
             _typedEnd.Stop();
             _typed = "";
             _typedKind = null;
