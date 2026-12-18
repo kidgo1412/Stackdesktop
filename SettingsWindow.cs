@@ -457,10 +457,12 @@ namespace DesktopStacks
         void About(StackPanel root, Func<string, string, string> L)
         {
             var exe = Environment.ProcessPath;
+            string ver = (System.Reflection.Assembly.GetExecutingAssembly().GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                .FirstOrDefault() as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion?.Split('+')[0] ?? "";
             string built = exe != null && System.IO.File.Exists(exe) ? System.IO.File.GetLastWriteTime(System.IO.Path.ChangeExtension(exe, ".dll")).ToString("yyyy-MM-dd") : "";
             var intro = new StackPanel { Margin = new Thickness(0, 6, 0, 6) };
             intro.Children.Add(new TextBlock { Text = "Desktop Stacks", Foreground = TextBrush, FontSize = 20, FontWeight = FontWeights.SemiBold });
-            intro.Children.Add(new TextBlock { Text = L("Bản build ", "Build ") + built, Foreground = DimBrush, FontSize = 12, Margin = new Thickness(0, 2, 0, 0) });
+            intro.Children.Add(new TextBlock { Text = L("Phiên bản ", "Version ") + ver + L(" · build ", " · build ") + built, Foreground = DimBrush, FontSize = 12, Margin = new Thickness(0, 2, 0, 0) });
             intro.Children.Add(new TextBlock { Text = L("Người tạo: ", "Created by ") + "Nguyen Duc", Foreground = DimBrush, FontSize = 12, Margin = new Thickness(0, 2, 0, 8) });
             intro.Children.Add(new TextBlock
             {

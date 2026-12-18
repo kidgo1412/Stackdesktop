@@ -1,5 +1,15 @@
 # Desktop Stacks
 
+[![Download](https://img.shields.io/github/v/release/kidgo1412/Stackdesktop?label=download&style=for-the-badge)](https://github.com/kidgo1412/Stackdesktop/releases/latest)
+
+## Install
+
+1. Download `DesktopStacks-<version>-win-x64.zip` from the **[latest release](https://github.com/kidgo1412/Stackdesktop/releases/latest)**.
+2. Unzip it anywhere you like, for example `%LOCALAPPDATA%\Programs\DesktopStacks`.
+3. Run `DesktopStacks.exe`. The tray icon opens Settings (autostart is there too).
+
+Windows 11, 64-bit. .NET is included, nothing else to install. See the [changelog](CHANGELOG.md) for what changed in each version.
+
 Mac-style **Stacks** for the Windows 11 desktop, as a standalone WPF app (.NET 8).
 
 ## Features

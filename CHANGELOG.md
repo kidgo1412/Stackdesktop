@@ -1,0 +1,53 @@
+# Changelog
+
+Versions follow [Semantic Versioning](https://semver.org). Downloads are on the [Releases page](https://github.com/kidgo1412/Stackdesktop/releases).
+
+Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed from the development notes so the history is easy to follow.
+
+## [1.0.0] - 2026-12-18 (first release)
+
+Type-to-search rework and the first downloadable build.
+
+### Added
+- **Search panel**: typing on the desktop lists every match from all stacks in one panel, with icon, kind and the typed words in bold. Always used with Panel / Auto stacks; optional with Spread.
+- Action icons at the end of each result (run as administrator, open file location, open in Terminal, copy path, delete to Recycle Bin, properties), each switchable in Settings.
+- Windows 11 style right-click menu on results; multi-select (Ctrl/Shift click, Shift+arrows, Ctrl+A); drag results out.
+- Filter syntax: several words must all match; `:xlsx` keeps an extension, `:folder` keeps a kind; a lone `:` lists the 20 most recently changed files.
+- Optional search inside the desktop folders (Settings > Search, up to 5000 entries).
+- New **Search** page in Settings with all search options; adjustable panel width and length.
+- "Select on desktop" search style (Spread stacks only): selects all matches, Tab / Shift+Tab steps through them.
+- Version number shown in Settings > About.
+
+### Fixed
+- Typing found only one of several files with the same name or in different stacks.
+- A stack panel flipped to the other side slid in from the wrong side.
+- Esc and switching to another app now close the search box.
+- Slider value labels were clipped in Settings.
+
+## [0.5.0] - 2026-12-17
+- Desktop stack **panel**: big stacks open as a grid beside the tile (Settings > Open stacks as: Spread / Panel / Auto).
+- Stability pass: icons made off the UI thread, watchdog writing `hang.log` / `health.log`.
+- Big stacks open smoothly (tiles prepared in the background).
+- Tray icon redrawn for light and dark taskbars.
+
+## [0.4.0] - 2026-12-09 to 2026-12-10
+- **The Bag**: a taskbar shelf of file references; several named bags, undo, send-to, offline items.
+- Settings rewritten in the Windows 11 Settings style (left navigation, cards, toggles).
+- Taskbar stacks: multi-select, resize grip, ghost while dragging, icon sizes, About tab.
+
+## [0.3.0] - 2026-12-04 to 2026-12-06
+- **Taskbar folder stacks**: pin a folder, click for a fan, grid or list popup above the taskbar; fast native launcher.
+- New-file glow and count badge on the pinned button; spring-open while dragging files over it.
+- Type to filter, subfolder navigation, vertical taskbar support.
+- Fixed the icon blink on desktop clicks and the second Win+D.
+
+## [0.2.0] - 2026-12-02
+- Recycle Bin tile, whole-stack actions, group by date.
+- Multi-select, cut fade, arrow keys, type to jump, undo / redo, new folder, F5 rescan.
+- Drag ghost with fly-back, acrylic search box, software rendering (about 73 MB idle).
+- Settings: language, animation speed, spacing, icon size; autostart.
+
+## [0.1.0] - 2026-12-01
+- First version: desktop files grouped into stacks by kind (left or right side), click to open with animation.
+- Drag out, drop onto folders, rename, delete, copy / cut / paste.
+- Windows 11 look-alike right-click menu.
