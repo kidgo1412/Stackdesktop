@@ -46,6 +46,7 @@ namespace DesktopStacks
         readonly string _groupKey, _groupTitle;
         List<string> _groupPaths;
         readonly Rect _tilePx;                // the stack tile, physical px
+        bool _placedLeft;                     // panel: the side it really opened on (can differ from _toLeft)
         readonly bool _toLeft;                // open on the tile's left (else right), if there is room
         readonly Action _onClosed;
         bool _groupDirty;                     // new paths came in during a rename: refresh after it
@@ -361,6 +362,7 @@ namespace DesktopStacks
                 double left = _tilePx.Left - w - gap, right = _tilePx.Right + gap;
                 bool toLeft = _toLeft ? left >= _work.Left || right + w > _work.Right : right + w > _work.Right && left >= _work.Left;
                 x = toLeft ? left : right;
+                _placedLeft = toLeft;
                 y = _tilePx.Top;
             }
             else switch (_edge)
@@ -813,7 +815,8 @@ namespace DesktopStacks
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             double dist = 24 * VisualTreeHelper.GetDpi(this).DpiScaleX;
-            (double dx, double dy) = _edge switch
+            var edge = _group ? (_placedLeft ? Edge.Right : Edge.Left) : _edge; // a flipped panel slides from the side it opened on
+            (double dx, double dy) = edge switch
             {
                 Edge.Top => (0.0, -dist), Edge.Left => (-dist, 0.0), Edge.Right => (dist, 0.0), _ => (0.0, dist),
             };
