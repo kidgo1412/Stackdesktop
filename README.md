@@ -1,6 +1,6 @@
 # Desktop Stacks
 
-[![Download](https://img.shields.io/github/v/release/kidgo1412/Stackdesktop?label=download&style=for-the-badge)](https://github.com/kidgo1412/Stackdesktop/releases/latest)
+[![Download](https://img.shields.io/badge/download-latest%20release-blue?style=for-the-badge)](https://github.com/kidgo1412/Stackdesktop/releases/latest)
 
 ## Install
 
@@ -12,7 +12,16 @@ Windows 11, 64-bit. .NET is included, nothing else to install. See the [changelo
 
 Mac-style **Stacks** for the Windows 11 desktop, as a standalone WPF app (.NET 8).
 
-## Features
+## Tested on
+
+Built and tested only on one machine, so other setups may show problems:
+
+- Windows 11 Enterprise, build 26300 (64-bit)
+- Intel Core Ultra 7 255H, 31 GB RAM, Intel Arc 140T graphics
+- One display (1755 x 1097 after scaling); taskbar at the bottom, and a vertical taskbar for taskbar stacks
+
+Not tested: Windows 10, other Windows 11 builds, several monitors (desktop stacks work on the primary monitor only), ARM64, other display scaling. Please open an issue if something breaks.
+
 
 **Desktop**
 - Groups desktop files by kind (or date) into stacks: three tilted icons with a count badge. Click to open; items fly out and back.
