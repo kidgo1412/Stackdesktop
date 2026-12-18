@@ -6,23 +6,19 @@ Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed
 
 ## [1.0.4] - 2026-12-18
 
-### Changed
-- Removed the macOS references from the app: the About intro describes the app on its own terms, and the tray icon-position options are now just "Left" / "Right".
+- About: removed the macOS wording.
 
 ## [1.0.3] - 2026-12-18
 
-### Added
-- MIT license: `LICENSE` is now included in the download.
+- MIT license added, included in the download.
 
 ## [1.0.2] - 2026-12-18
 
-### Changed
-- Settings > About: the Search guide is more general (filter by any file type or kind, quick actions, selecting several results) instead of naming specific examples.
+- About: Search guide made more general.
 
 ## [1.0.1] - 2026-12-18
 
-### Changed
-- Settings > About: the guide now covers search (typing, `:` filters, row buttons, multi-select) and the "Type a name" line points to the search panel.
+- About: added the Search guide.
 
 ## [1.0.0] - 2026-12-18 (first release)
 
