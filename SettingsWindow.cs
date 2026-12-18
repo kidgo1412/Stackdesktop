@@ -504,9 +504,9 @@ namespace DesktopStacks
 
             root.Children.Add(Card(L("Tìm kiếm", "Search"), Guide(
                 (L("Gõ trên desktop", "Type on the desktop"), L("Liệt kê mọi file khớp từ tất cả stack. ↑ ↓ chọn, Enter mở, Esc đóng.", "Lists every match from all stacks. Up / Down choose, Enter opens, Esc closes.")),
-                (L("Lọc", "Filter"), L(":xlsx lọc theo đuôi, :folder lọc theo loại; chỉ gõ : để xem file mới sửa gần đây.", ":xlsx filters by extension, :folder by kind; just : lists recent files.")),
-                (L("Nút cuối dòng", "Row buttons"), L("Chạy admin, mở vị trí, Terminal, xoá… (chọn ở Cài đặt > Tìm kiếm). Chuột phải: menu đầy đủ. Kéo kết quả ra ngoài để copy.", "Run as admin, location, Terminal, delete… (pick in Settings > Search). Right-click for the full menu. Drag a result out to copy it.")),
-                (L("Chọn nhiều", "Select several"), L("Ctrl / Shift + bấm hoặc Shift + ↑ ↓. Ctrl+Enter mở vị trí, Ctrl+Shift+Enter mở Terminal, Delete xoá.", "Ctrl / Shift + click or Shift + Up / Down. Ctrl+Enter opens the location, Ctrl+Shift+Enter Terminal, Delete deletes.")))));
+                (L("Lọc", "Filter"), L("Gõ : rồi tên đuôi file hoặc loại (pdf, docx, folder…) để thu hẹp kết quả; kết hợp được với từ khoá. Chỉ gõ : để xem file mới sửa gần đây.", "Type : then a file type or kind (pdf, docx, folder…) to narrow the results; combine it with words. Just : shows recent files.")),
+                (L("Nút cuối dòng", "Row buttons"), L("Các thao tác nhanh trên từng kết quả (chọn nút nào ở Cài đặt > Tìm kiếm). Chuột phải: menu đầy đủ. Kéo kết quả ra ngoài để copy.", "Quick actions on each result (pick which in Settings > Search). Right-click for the full menu. Drag a result out to copy it.")),
+                (L("Chọn nhiều", "Select several"), L("Ctrl / Shift + bấm hoặc Shift + ↑ ↓; thao tác áp dụng cho tất cả file đã chọn.", "Ctrl / Shift + click or Shift + Up / Down; actions then apply to all selected.")))));
 
             root.Children.Add(Card(L("Stack trên taskbar", "Taskbar stacks"), Guide(
                 (L("Tạo stack", "Make a stack"), L("Tab Taskbar > Chọn folder…, hoặc chuột phải một thư mục trên desktop > Make taskbar stack. Rồi kéo shortcut vừa tạo thả vào taskbar để ghim.",

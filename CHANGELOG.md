@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org). Downloads are on the 
 
 Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed from the development notes so the history is easy to follow.
 
+## [1.0.2] - 2026-12-18
+
+### Changed
+- Settings > About: the Search guide is more general (filter by any file type or kind, quick actions, selecting several results) instead of naming specific examples.
+
 ## [1.0.1] - 2026-12-18
 
 ### Changed
