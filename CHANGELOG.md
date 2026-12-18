@@ -6,7 +6,7 @@ Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed
 
 ## [1.0.4] - 2026-12-18
 
-- About: removed the macOS wording.
+- About: modify some wording.
 
 ## [1.0.3] - 2026-12-18
 
