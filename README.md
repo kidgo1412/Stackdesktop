@@ -2,7 +2,7 @@
 
 [![Download](https://img.shields.io/badge/download-latest%20release-blue?style=for-the-badge)](https://github.com/kidgo1412/Stackdesktop/releases/latest)
 
-**A cleaner, faster, more productive Windows 11 desktop.** Desktop Stacks groups loose desktop files into Mac-style stacks, finds anything as you type, and keeps your folders and a temporary shelf (the Bag) one click away on the taskbar. The desktop stays tidy without you tidying it, and you reach a file faster than through Explorer.
+**A cleaner, faster, more productive Windows 11 desktop.** Desktop Stacks groups loose desktop files into stacks, finds anything as you type, and keeps your folders and a temporary shelf (the Bag) one click away on the taskbar. The desktop stays tidy without you tidying it, and you reach a file faster than through Explorer.
 
 Standalone WPF app (.NET 8). English and Tiếng Việt.
 
@@ -59,3 +59,7 @@ clang++ -x c -target x86_64-w64-mingw32 -O2 -municode -mwindows open.c -o Deskto
 
 - The app hides the real desktop icons while it runs. If it crashes, start it again and exit normally to restore them.
 - Logs and settings are in `%LOCALAPPDATA%\DesktopStacks` (`health.log`, `hang.log`).
+
+## License
+
+[MIT](LICENSE)
