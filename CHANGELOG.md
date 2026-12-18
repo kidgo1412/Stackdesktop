@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org). Downloads are on the 
 
 Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed from the development notes so the history is easy to follow.
 
+## [1.0.3] - 2026-12-18
+
+### Added
+- MIT license: `LICENSE` is now included in the download.
+
 ## [1.0.2] - 2026-12-18
 
 ### Changed

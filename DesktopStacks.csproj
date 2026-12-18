@@ -4,7 +4,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <RootNamespace>DesktopStacks</RootNamespace>
     <AssemblyName>DesktopStacks</AssemblyName>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -17,5 +17,6 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="launcher\DesktopStacksOpen.exe" Link="DesktopStacksOpen.exe" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="LICENSE" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
