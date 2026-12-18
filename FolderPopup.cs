@@ -574,7 +574,7 @@ namespace DesktopStacks
             if (!_fan) HeaderButton("\uE721", AppSettings.L("Tìm (hoặc cứ gõ tên)", "Search (or just type a name)"), b => { _searching = true; Refresh(); });
             HeaderButton("\uE713", AppSettings.L("Cài đặt", "Settings"), b =>
             {
-                int page = _group ? 1 : _bag ? 3 : 2; // Desktop / // The Bag / Taskbar stacks
+                int page = _group ? 1 : _bag ? 4 : 3; // Desktop / // The Bag / Taskbar stacks
                 Close();
                 ((App)Application.Current).ShowSettings(page);
             });

@@ -56,7 +56,7 @@ namespace DesktopStacks
             Title = "Desktop Stacks – " + L("Cài đặt", "Settings");
             var pages = new (string glyph, string name)[]
             {
-                ("", L("Chung", "General")), ("", "Desktop"), ("", L("Stack trên taskbar", "Taskbar stacks")),
+                ("", L("Chung", "General")), ("", "Desktop"), ("\uE721", L("Tìm kiếm", "Search")), ("", L("Stack trên taskbar", "Taskbar stacks")),
                 ("", "The Bag"), ("", L("Giới thiệu", "About")),
             };
 
@@ -75,8 +75,9 @@ namespace DesktopStacks
             {
                 case 0: General(page); break;
                 case 1: Desktop(page); break;
-                case 2: Taskbar(page); break;
-                case 3: BagPage(page); break;
+                case 2: SearchPage(page); break;
+                case 3: Taskbar(page); break;
+                case 4: BagPage(page); break;
                 default: About(page, L); break;
             }
             _scroller = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -197,32 +198,44 @@ namespace DesktopStacks
 
             Header(p, L("Khác", "Other"));
             p.Children.Add(Setting("", L("Hiện Thùng rác", "Show Recycle Bin"), null, Toggle(s.ShowBin, on => AppSettings.Update(x => x.ShowBin = on))));
-            p.Children.Add(Setting("", L("Ô tìm kiếm khi gõ", "Type-to-search box"), L("Gõ tên trên desktop để nhảy tới file", "Type on the desktop to jump to a file"),
-                Dropdown(new[] { L("Phía trên", "Top"), L("Phía dưới", "Bottom") }, s.SearchTop ? 0 : 1, i => AppSettings.Update(x => x.SearchTop = i == 0))));
+        }
+
+        // Everything about typing on the desktop to search.
+        void SearchPage(StackPanel p)
+        {
+            var s = AppSettings.Current;
+            bool panelOn = s.StackOpen != 0 || s.SearchStyle == 1;
+            Header(p, L("Gõ để tìm trên desktop", "Type to search on the desktop"));
             if (s.StackOpen == 0) // select-on-desktop only works when stacks spread open
-                p.Children.Add(Setting("", L("Kiểu tìm kiếm khi gõ", "Type-to-search style"), L("Bảng tìm kiếm: liệt kê mọi file khớp, desktop giữ nguyên", "Search panel: lists every match, the desktop stays as it is"),
+                p.Children.Add(Setting("\uE721", L("Kiểu tìm kiếm", "Search style"), L("Bảng tìm kiếm: liệt kê mọi file khớp, desktop giữ nguyên", "Search panel: lists every match, the desktop stays as it is"),
                     Dropdown(new[] { L("Chọn trên desktop", "Select on desktop"), L("Bảng tìm kiếm", "Search panel") }, s.SearchStyle, i => AppSettings.Update(x => x.SearchStyle = i))));
-            if (s.StackOpen != 0 || s.SearchStyle == 1)
-                p.Children.Add(Setting("", L("Độ rộng bảng tìm kiếm", "Search panel width"), L("Rộng hơn để vừa tên file dài", "Wider to fit long file names"),
-                    ShadowSlider(320, 900, 20, s.SearchWidth, " px", v => AppSettings.Update(x => x.SearchWidth = v))));
-            if (s.StackOpen != 0 || s.SearchStyle == 1)
+            else
+                p.Children.Add(Setting("\uE721", L("Kiểu tìm kiếm", "Search style"), L("Stack kiểu Bảng / Tự động luôn dùng bảng tìm kiếm (đổi ở Desktop > Mở stack kiểu)", "Panel / Auto stacks always use the search panel (change under Desktop > Open stacks as)"),
+                    new TextBlock { Text = L("Bảng tìm kiếm", "Search panel"), FontSize = 13, Foreground = TextBrush, VerticalAlignment = VerticalAlignment.Center }));
+            p.Children.Add(Setting("\uE8A1", L("Vị trí ô tìm kiếm", "Search box position"), L("Gõ tên trên desktop để tìm file", "Type a name on the desktop to find a file"),
+                Dropdown(new[] { L("Phía trên", "Top"), L("Phía dưới", "Bottom") }, s.SearchTop ? 0 : 1, i => AppSettings.Update(x => x.SearchTop = i == 0))));
+            if (!panelOn) return;
+
+            Header(p, L("Bảng tìm kiếm", "Search panel"));
+            p.Children.Add(Setting("\uE746", L("Độ rộng", "Width"), L("Rộng hơn để vừa tên file dài", "Wider to fit long file names"),
+                ShadowSlider(320, 900, 20, s.SearchWidth, " px", v => AppSettings.Update(x => x.SearchWidth = v))));
+            p.Children.Add(Setting("\uE8CB", L("Chiều dài", "Length"), L("Số kết quả hiện trước khi cuộn", "Results shown before it scrolls"),
+                ShadowSlider(4, 24, 1, s.SearchRows, L(" dòng", " rows"), v => AppSettings.Update(x => x.SearchRows = v))));
+            p.Children.Add(Setting("\uE838", L("Tìm cả trong thư mục trên desktop", "Search inside desktop folders"), L("Liệt kê cả file nằm trong các thư mục (tối đa 5000 mục)", "Also lists files inside the folders (up to 5000 items)"),
+                Toggle(s.SearchInFolders, on => AppSettings.Update(x => x.SearchInFolders = on))));
+
+            Header(p, L("Nút ở cuối mỗi kết quả", "Buttons at the end of a result"));
+            (int bit, string glyph, string vi, string en)[] acts =
             {
-                Header(p, L("Nút ở cuối mỗi kết quả tìm kiếm", "Search result buttons"));
-                (int bit, string glyph, string vi, string en)[] acts =
-                {
-                    (1, "\uE7EF", "Chạy với quyền quản trị", "Run as administrator"), (2, "\uE838", "Mở vị trí file", "Open file location"),
-                    (4, "\uE756", "Mở trong Terminal", "Open in Terminal"), (8, "\uE8C8", "Sao chép đường dẫn", "Copy as path"),
-                    (16, "\uE74D", "Xoá (Thùng rác)", "Delete (Recycle Bin)"), (32, "\uE946", "Thuộc tính", "Properties"),
-                };
-                foreach (var a in acts)
-                {
-                    int bit = a.bit;
-                    p.Children.Add(Setting(a.glyph, L(a.vi, a.en), null, Toggle((s.SearchActions & bit) != 0, on => AppSettings.Update(x => x.SearchActions = on ? x.SearchActions | bit : x.SearchActions & ~bit))));
-                }
+                (1, "\uE7EF", "Chạy với quyền quản trị", "Run as administrator"), (2, "\uE838", "Mở vị trí file", "Open file location"),
+                (4, "\uE756", "Mở trong Terminal", "Open in Terminal"), (8, "\uE8C8", "Sao chép đường dẫn", "Copy as path"),
+                (16, "\uE74D", "Xoá (Thùng rác)", "Delete (Recycle Bin)"), (32, "\uE946", "Thuộc tính", "Properties"),
+            };
+            foreach (var a in acts)
+            {
+                int bit = a.bit;
+                p.Children.Add(Setting(a.glyph, L(a.vi, a.en), null, Toggle((s.SearchActions & bit) != 0, on => AppSettings.Update(x => x.SearchActions = on ? x.SearchActions | bit : x.SearchActions & ~bit))));
             }
-            if (s.StackOpen != 0 || s.SearchStyle == 1)
-                p.Children.Add(Setting("", L("Số dòng bảng tìm kiếm", "Search panel length"), L("Số kết quả hiện trước khi cuộn", "Results shown before it scrolls"),
-                    ShadowSlider(4, 24, 1, s.SearchRows, L(" dòng", " rows"), v => AppSettings.Update(x => x.SearchRows = v))));
         }
 
         void Taskbar(StackPanel p)

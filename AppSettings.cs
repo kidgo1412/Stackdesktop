@@ -25,6 +25,7 @@ namespace DesktopStacks
         public bool SearchTop { get; set; }    // search box at the top of the screen; false = just above the taskbar
         public int SearchStyle { get; set; } = 1; // typing on the desktop: 0 selects the files on the desktop, 1 lists every match in a search panel
         public int SearchRows { get; set; } = 8;    // rows of the search panel shown before it scrolls
+        public bool SearchInFolders { get; set; }  // the search panel also looks inside the folders on the desktop
         public int SearchActions { get; set; } = 1 | 2 | 4 | 16; // icons at the end of a search row (bits: 1 admin, 2 location, 4 terminal, 8 copy path, 16 delete, 32 properties)
         public int SearchWidth { get; set; } = 520; // width of the search panel, DIPs
         public bool GroupByDate { get; set; }   // stacks by date modified instead of by kind

@@ -27,6 +27,41 @@ namespace DesktopStacks
         readonly List<StackPanel> _spButtons = new();
         readonly HashSet<int> _spSet = new(); // selected rows
         bool _spRecent;
+        List<DItem> _spDeep = new();          // files inside the desktop folders (Settings > search inside folders)
+        DateTime _spDeepAt = DateTime.MinValue;
+        bool _spDeepBusy;
+        const int SpDeepMax = 5000, SpDeepShow = 100;
+
+        // Indexes the desktop folders in the background (at most SpDeepMax entries); re-run when it is older than 30 s.
+        void SpDeepIndex()
+        {
+            if (_spDeepBusy || (DateTime.Now - _spDeepAt).TotalSeconds < 30) return;
+            _spDeepBusy = true;
+            var roots = _items.Where(i => Directory.Exists(i.Path)).Select(i => i.Path).ToList();
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                var list = new List<DItem>();
+                var opt = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, ReturnSpecialDirectories = false };
+                foreach (var root in roots)
+                {
+                    try
+                    {
+                        foreach (var f in new DirectoryInfo(root).EnumerateFileSystemInfos("*", opt))
+                        {
+                            list.Add(new DItem(f.FullName, f.Name, Kinds.Of(f), f.LastWriteTimeUtc.Ticks, f.CreationTimeUtc.Ticks, f is FileInfo fi ? fi.Length : 0));
+                            if (list.Count >= SpDeepMax) break;
+                        }
+                    }
+                    catch (Exception) { }
+                    if (list.Count >= SpDeepMax) break;
+                }
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _spDeep = list; _spDeepAt = DateTime.Now; _spDeepBusy = false;
+                    if (_typed.Length > 0 && _typedBox is { IsOpen: true } && SearchPanelOn) UpdateSearchPanel(); // results that were not ready
+                });
+            });
+        }
         int _spSel, _spAnchor, _spHover = -1;
         int _spDownIdx = -1;
         Point _spDownPt;
@@ -69,6 +104,9 @@ namespace DesktopStacks
 
         // Actions shown as icons at the end of a row (Settings picks which). Bit = AppSettings.SearchActions.
         record SpAct(int Bit, string Glyph, string Tip, Action<List<DItem>> Run, Func<List<DItem>, bool> Ok);
+
+        // A file inside a desktop folder (not directly on the desktop)
+        bool IsInside(DItem i) => !_dirs.Contains(System.IO.Path.GetDirectoryName(i.Path), StringComparer.OrdinalIgnoreCase);
 
         static bool IsDir(DItem i) => Directory.Exists(i.Path);
 
@@ -147,9 +185,16 @@ namespace DesktopStacks
             // A lone ":" lists the most recently changed files on the desktop
             _spRecent = _typed.Trim() == ":";
             var found = _spRecent ? all.OrderByDescending(i => i.Stamp).Take(20).ToList() : all.Where(Match).ToList();
+            if (S.SearchInFolders && !_spRecent)
+            {
+                SpDeepIndex();
+                found.AddRange(_spDeep.Where(Match).Take(SpDeepShow)); // after the desktop's own files
+            }
             // Names that start with the first word come first
+            // (desktop files before files inside folders)
             _spItems = _spTerms.Count == 0 ? found
-                : found.Where(i => cmp.IsPrefix(i.Name, _spTerms[0], Loose)).Concat(found.Where(i => !cmp.IsPrefix(i.Name, _spTerms[0], Loose))).ToList();
+                : found.Where(i => !IsInside(i) && cmp.IsPrefix(i.Name, _spTerms[0], Loose)).Concat(found.Where(i => !IsInside(i) && !cmp.IsPrefix(i.Name, _spTerms[0], Loose)))
+                    .Concat(found.Where(IsInside).OrderByDescending(i => cmp.IsPrefix(i.Name, _spTerms[0], Loose))).ToList();
             ShowTyped(_spItems.Count == 0 ? AppSettings.L("không thấy", "no match") : AppSettings.L($"{_spItems.Count} tệp", $"{_spItems.Count} files"));
             if (_spItems.Count == 0) { if (_spBox != null) _spBox.IsOpen = false; return; }
 
@@ -221,7 +266,7 @@ namespace DesktopStacks
                 var img = new Image { Width = 28, Height = 28, Margin = new Thickness(8, 0, 12, 0), Source = IconOf(it) };
                 var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 text.Children.Add(SpName(it.Name, fg));
-                text.Children.Add(new TextBlock { Text = Kinds.Label(Kinds.GroupOf(it)) + (_spRecent ? "  ·  " + new DateTime(it.Stamp, DateTimeKind.Utc).ToLocalTime().ToString("g") : ""), Foreground = fg, Opacity = 0.55, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
+                text.Children.Add(new TextBlock { Text = Kinds.Label(Kinds.GroupOf(it)) + (_spRecent ? "  ·  " + new DateTime(it.Stamp, DateTimeKind.Utc).ToLocalTime().ToString("g") : IsInside(it) ? "  ·  " + System.IO.Path.GetRelativePath(UserDesktop, System.IO.Path.GetDirectoryName(it.Path)) : ""), Foreground = fg, Opacity = 0.55, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
                 var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
                 foreach (var a in acts)
                 {
