@@ -130,6 +130,12 @@ namespace DesktopStacks
         /// System DPI scale (1.0 = 100 %), for sizes needed before a window exists.
         public static double SystemScale() => GetDpiForSystem() / 96.0;
 
+        [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr mon, int type, out uint x, out uint y);
+        /// DPI scale of the monitor under a screen point (physical px), for sizes needed before a window is placed.
+        public static double ScaleAt(Point p) =>
+            GetDpiForMonitor(MonitorFromPoint(new POINT { x = (int)p.X, y = (int)p.Y }, 2 /*NEAREST*/), 0 /*EFFECTIVE*/, out uint x, out _) == 0
+                ? x / 96.0 : SystemScale();
+
         [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
         /// A full-screen app, game or presentation is in front (QUNS_BUSY / D3D full screen / presentation mode).
         public static bool FullScreenAppInFront() => SHQueryUserNotificationState(out int s) == 0 && s is 2 or 3 or 4;
@@ -198,7 +204,8 @@ namespace DesktopStacks
             return q;
         }
 
-        public static ImageSource GetShellImage(string path, int px)
+        /// cacheOnly: only what Windows' thumbnail / icon cache already has (SIIGBF_INCACHEONLY), else null at once.
+        public static ImageSource GetShellImage(string path, int px, bool cacheOnly = false)
         {
             try
             {
@@ -208,6 +215,7 @@ namespace DesktopStacks
                 // Shortcuts too: a shortcut to a folder showed the same block.
                 string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
                 int flags = System.IO.Directory.Exists(path) || ext is ".lnk" or ".url" ? 0x4 : 0;
+                if (cacheOnly) flags |= 0x10;
                 try
                 {
                     if (factory.GetImage(new SIZE { cx = px, cy = px }, flags, out IntPtr hbm) != 0) return null;

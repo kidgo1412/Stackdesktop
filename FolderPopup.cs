@@ -633,6 +633,7 @@ namespace DesktopStacks
                 _title.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) { RenameBag(_title); e.Handled = true; } };
             }
 
+            _pending.Clear(); // cells of an earlier view (navigate, filter, sort) are gone
             var wrap = new WrapPanel { Width = list ? ListW : cols * CellW };
             void AddCell(FileSystemInfo item)
             {
@@ -643,7 +644,7 @@ namespace DesktopStacks
                 {
                     cell = new Border { Width = ListW, Height = ListH, CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Padding = new Thickness(6, 0, 6, 0) };
                     var line = new StackPanel { Orientation = Orientation.Horizontal };
-                    var icon = ItemIcon(path, ListIcon, true);
+                    var icon = ItemIcon(path, ListIcon, true, lazy: true);
                     icon.VerticalAlignment = VerticalAlignment.Center;
                     line.Children.Add(icon);
                     line.Children.Add(name = new TextBlock
@@ -657,7 +658,7 @@ namespace DesktopStacks
                 {
                     cell = new Border { Width = CellW, Height = CellH, CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Padding = new Thickness(4, 6, 4, 2) };
                     var stack = new StackPanel();
-                    var icon = ItemIcon(path, GridIcon, true);
+                    var icon = ItemIcon(path, GridIcon, true, lazy: true);
                     icon.HorizontalAlignment = HorizontalAlignment.Center;
                     stack.Children.Add(icon);
                     stack.Children.Add(name = new TextBlock
@@ -726,6 +727,8 @@ namespace DesktopStacks
                 MaxHeight = list ? Math.Min(rows, 12.5) * ListH : Math.Min(rows, st0.StackRows > 0 ? st0.StackRows : 4.5) * CellH, // half a row shows there is more
             };
             scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = ScrollBarStyle();
+            // Fires on scrolling and when added cells or the first layout change the extent.
+            scroll.ScrollChanged += (s, e) => LoadVisible(scroll);
             var panel = new DockPanel();
             DockPanel.SetDock(header, Dock.Top);
             panel.Children.Add(header);
@@ -852,28 +855,59 @@ namespace DesktopStacks
 
         // ---- items ----
 
-        FrameworkElement ItemIcon(string path, double size, bool markNew = false)
+        // Thumbnails can be slow: draw the window first; a background thread fills the icons in, in screen order.
+        // First pass asks only Windows' own thumbnail cache (instant when Explorer has drawn it before);
+        // misses go to the back of the queue, so every cached icon shows before any slow one is drawn.
+        void LoadIcon(Image img, string path, int px, string key)
+        {
+            int gen = _gen;
+            void Load(bool cacheOnly)
+            {
+                if (_closing || gen != _gen) return; // view rebuilt (navigate, list/grid, sort): skip the old cells' icons
+                var src = Native.GetShellImage(path, px, cacheOnly);
+                if (src == null) { if (cacheOnly) Native.OnIconThread(() => Load(false)); return; }
+                if (_iconCache.TryAdd(key, src))
+                {
+                    _iconOrder.Enqueue(key);
+                    long total = System.Threading.Interlocked.Add(ref _iconBytes, Bytes(src));
+                    while (total > IconCacheBytes && _iconOrder.TryDequeue(out var old))
+                        if (_iconCache.TryRemove(old, out var gone)) total = System.Threading.Interlocked.Add(ref _iconBytes, -Bytes(gone));
+                }
+                Dispatcher.BeginInvoke(() => img.Source = src);
+            }
+            Native.OnIconThread(() => Load(true));
+        }
+
+        readonly List<(Image img, string path, int px, string key)> _pending = new();
+
+        // Starts loading the icons of cells in (or one screen around) the visible part of the list.
+        void LoadVisible(ScrollViewer scroll)
+        {
+            if (_pending.Count == 0 || scroll.ViewportHeight <= 0) return;
+            double top = -scroll.ViewportHeight, bottom = 2 * scroll.ViewportHeight;
+            for (int i = 0; i < _pending.Count; i++)
+            {
+                var p = _pending[i];
+                if (PresentationSource.FromVisual(p.img) == null) continue; // not laid out yet
+                double y;
+                try { y = p.img.TransformToAncestor(scroll).Transform(new Point()).Y; } catch (InvalidOperationException) { continue; }
+                if (y < top || y > bottom) continue;
+                _pending.RemoveAt(i--);
+                LoadIcon(p.img, p.path, p.px, p.key);
+            }
+        }
+
+        FrameworkElement ItemIcon(string path, double size, bool markNew = false, bool lazy = false)
         {
             var img = new Image { Width = size, Height = size };
             _imgs[path] = img;
-            int px = (int)(size * 2); // sharp up to 200 % scale
+            int px = (int)Math.Ceiling(size * Native.ScaleAt(_anchor)); // the target monitor's scale: no bigger than drawn
             // Thumbnails can be slow: draw the window first, fill the icons in after.
             string key;
             try { key = $"{path}|{px}|{File.GetLastWriteTimeUtc(path).Ticks}"; } catch (Exception) { key = path + "|" + px; }
             if (_iconCache.TryGetValue(key, out var hit)) img.Source = hit;
-            else
-            {
-                // Thumbnails can be slow: draw the window first; a background thread fills the icons in, in screen order.
-                int gen = _gen;
-                Native.OnIconThread(() =>
-                {
-                    if (_closing || gen != _gen) return; // view rebuilt (navigate, list/grid, sort): skip the old cells' icons
-                    var src = Native.GetShellImage(path, px);
-                    if (src == null) return;
-                    _iconCache[key] = src;
-                    Dispatcher.BeginInvoke(() => img.Source = src);
-                });
-            }
+            else if (lazy) _pending.Add((img, path, px, key)); // grid / list: loaded when scrolled into view (LoadVisible)
+            else LoadIcon(img, path, px, key);
             // Not removed from _new: this popup instance keeps marking it on every rebuild (grid/list toggle, sort, filter)
             // while it stays open; the next distinct opening starts from a fresh (normally empty) set.
             if (!markNew || !_new.Contains(path)) return img;
@@ -895,6 +929,12 @@ namespace DesktopStacks
 
         // Icons stay cached between openings (key has the file's write time), so a second click is instant.
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ImageSource> _iconCache = new();
+        // Capped by pixel memory, oldest loaded first: a big folder (1000+ small list icons) still fits whole,
+        // but memory stops growing with every folder ever opened.
+        static readonly System.Collections.Concurrent.ConcurrentQueue<string> _iconOrder = new();
+        static long _iconBytes;
+        const long IconCacheBytes = 8L << 20; // Windows' thumbnail cache does the heavy keeping
+        static long Bytes(ImageSource s) => s is BitmapSource b ? (long)b.PixelWidth * b.PixelHeight * 4 : 0;
 
         // Thin rounded scrollbar in the popup's colours (the default one is a white Win32-style bar).
         Style ScrollBarStyle()
