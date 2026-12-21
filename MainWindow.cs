@@ -317,6 +317,7 @@ namespace DesktopStacks
             _look = look;
             _finishRename?.Invoke(false);
             _canvas.Children.Clear();
+            _nameCard = null; _nameTile = null;
             _tiles.Clear();
             _warm.Clear();
             _sel.Clear();
@@ -1003,14 +1004,54 @@ namespace DesktopStacks
             ((Border)label.Parent).Effect = Layer(k - 1);
         }
 
+        Border _nameCard;
+        Tile _nameTile;
+
+        void ShowNameCard(Tile t, bool show)
+        {
+            if (!show)
+            {
+                if (_nameTile == t) { _nameTile = null; if (_nameCard != null) _nameCard.Visibility = Visibility.Collapsed; }
+                return;
+            }
+            var lb = t.Label;
+            if (lb.ActualWidth <= 0 || lb.ActualHeight <= 0) return;
+            // Measured like the label (a long word breaks by character), without the height limit.
+            var probe = new TextBlock { Text = lb.Text, FontSize = lb.FontSize, FontFamily = lb.FontFamily, TextWrapping = TextWrapping.Wrap, Width = lb.ActualWidth };
+            TextOptions.SetTextFormattingMode(probe, TextFormattingMode.Display);
+            probe.Measure(new Size(lb.ActualWidth, double.PositiveInfinity));
+            if (probe.DesiredSize.Height <= lb.ActualHeight + 1) { ShowNameCard(t, false); return; } // the whole name already fits
+            if (_nameCard == null)
+            {
+                _nameCard = new Border
+                {
+                    CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 8, 5), IsHitTestVisible = false,
+                    Background = new SolidColorBrush(Color.FromArgb(235, 32, 32, 32)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)), BorderThickness = new Thickness(1),
+                    Child = new TextBlock { Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap },
+                };
+                Panel.SetZIndex(_nameCard, 300);
+                _canvas.Children.Add(_nameCard);
+            }
+            var tb = (TextBlock)_nameCard.Child;
+            tb.Text = lb.Text; tb.FontSize = lb.FontSize; tb.FontFamily = lb.FontFamily;
+            _nameCard.MaxWidth = BaseW + 60;
+            double x = Canvas.GetLeft(t), y = Canvas.GetTop(t);
+            Canvas.SetLeft(_nameCard, double.IsNaN(x) ? t.X : x);
+            Canvas.SetTop(_nameCard, (double.IsNaN(y) ? t.Y : y) + t.ActualHeight + 2);
+            _nameCard.Visibility = Visibility.Visible;
+            _nameTile = t;
+        }
+
         void Paint(Tile t)
         {
             bool sel = _sel.Contains(t);
             t.Background = sel ? SelectBrush
                 : t.Hovered ? HoverBrush
                 : HitBrush;
-            // A lone selected tile shows its whole name, drawn above its neighbours.
-            bool full = sel && _sel.Count == 1;
+            // Selecting must not resize the tile: a cut-off name of a lone selected file shows in a card below it.
+            bool full = false;
+            ShowNameCard(t, sel && _sel.Count == 1 && !t.IsStack && !t.Removing);
             // Cut files have a faded icon, like Explorer, until the clipboard changes.
             t.IconHost.Opacity = _dragging.Contains(t) ? 0.35 : t.Path != null && _cut.Contains(t.Path) ? 0.5 : 1;
             t.Label.MaxHeight = full ? double.PositiveInfinity : LabelMaxH;
