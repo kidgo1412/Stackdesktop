@@ -12,6 +12,7 @@ Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed
 - Settings dropdowns with more than 8 entries (fonts) filter as you type (accents ignored); Backspace edits, Enter picks the first match, Esc clears the text.
 
 ### Fixed
+- Search box and search panel sat off-centre (left corner) on another PC: they are now centred with a placement callback that works in the canvas's own pixels instead of DIP offsets from the window width. Not confirmed on that PC yet.
 - Faint ghost names and icons behind big stacks (pre-built tiles were left at 1% opacity).
 - Stack icons looked jagged: the three icons, tilt and shadow are now drawn once at 3x and shrunk. Non-square thumbnails (Images) keep their shape.
 - Light fringe at the edge of some icons (straight-alpha bitmaps from the shell).

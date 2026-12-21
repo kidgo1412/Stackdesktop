@@ -211,7 +211,7 @@ namespace DesktopStacks
                 _spBarTimer.Tick += (s, e) => { _spBarTimer.Stop(); if (!_spScroll.IsMouseOver) SpBar(0); };
                 var border = new Border { Background = Brushes.Transparent, Child = _spScroll };
                 border.MouseMove += (s, e) => { _typedEnd.Stop(); _typedEnd.Start(); };
-                _spBox = new Popup { Placement = PlacementMode.Relative, PlacementTarget = _canvas, StaysOpen = true, Child = border };
+                _spBox = new Popup { Placement = PlacementMode.Custom, PlacementTarget = _canvas, CustomPopupPlacementCallback = CenterPlacement(12 + 44 + 8, 44 + 12 + 8), StaysOpen = true, Child = border };
                 System.Windows.Documents.TextElement.SetFontFamily(border, new FontFamily("Segoe UI Variable Text, Segoe UI"));
                 _spBox.Opened += (s, e) => Win11Menu.Acrylic(_spBox);
             }
@@ -227,8 +227,6 @@ namespace DesktopStacks
             double h = Math.Min(_spItems.Count, SpMaxRows) * SpRow + 12;
             ((FrameworkElement)_spScroll.Parent).Width = SpW;
             _spScroll.Height = h - 12;
-            _spBox.HorizontalOffset = (ActualWidth - SpW) / 2;
-            _spBox.VerticalOffset = S.SearchTop ? 12 + 44 + 8 : ActualHeight - 44 - 12 - 8 - h;
         }
 
         // Name with the typed words in bold.

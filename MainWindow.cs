@@ -1830,6 +1830,17 @@ namespace DesktopStacks
         readonly TextBlock _typedInfo = new() { FontSize = 12, Opacity = 0.65, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         readonly DispatcherTimer _typedEnd = new() { Interval = TimeSpan.FromSeconds(1.5) };
 
+        /// Centred on the canvas, above the bottom edge (or below the top one). The callback gets the target and the popup
+        /// in the same units (device pixels), so a scale mismatch between window and popup cannot shift it
+        /// (with offsets worked out from ActualWidth the search box sat in the left corner on another PC).
+        System.Windows.Controls.Primitives.CustomPopupPlacementCallback CenterPlacement(double topDip, double bottomDip) => // gaps in DIPs: from the top edge, from the bottom edge
+            (popup, target, offset) =>
+            {
+                double sc = VisualTreeHelper.GetDpi(this).DpiScaleY;
+                double y = S.SearchTop ? topDip * sc : target.Height - popup.Height - bottomDip * sc;
+                return new[] { new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point((target.Width - popup.Width) / 2, y), System.Windows.Controls.Primitives.PopupPrimaryAxis.None) };
+            };
+
         void ShowTyped(string info)
         {
             const double W = 320, H = 44, Gap = 12;
@@ -1843,7 +1854,8 @@ namespace DesktopStacks
                 row.Children.Add(_typedText);
                 _typedBox = new System.Windows.Controls.Primitives.Popup
                 {
-                    Placement = System.Windows.Controls.Primitives.PlacementMode.Relative, PlacementTarget = _canvas, StaysOpen = true,
+                    Placement = System.Windows.Controls.Primitives.PlacementMode.Custom, PlacementTarget = _canvas, StaysOpen = true,
+                    CustomPopupPlacementCallback = CenterPlacement(Gap, Gap),
                     Child = new Border { Width = W, Height = H, Background = Brushes.Transparent, Child = row },
                 };
                 System.Windows.Documents.TextElement.SetFontFamily(_typedBox.Child, new FontFamily("Segoe UI Variable Text, Segoe UI"));
@@ -1856,8 +1868,6 @@ namespace DesktopStacks
             _typedText.Foreground = _typedInfo.Foreground = Win11Menu.IsLight() ? Brushes.Black : Brushes.White;
             _typedGlyph.Foreground = new SolidColorBrush(AppSettings.Accent());
             // Our window is the work area, so its bottom edge is the top of a bottom taskbar.
-            _typedBox.HorizontalOffset = (ActualWidth - W) / 2;
-            _typedBox.VerticalOffset = S.SearchTop ? Gap : ActualHeight - H - Gap;
             _typedBox.IsOpen = true;
             _typedEnd.Stop();
             _typedEnd.Interval = TimeSpan.FromSeconds(SearchPanelOn ? 8 : 1.5);
