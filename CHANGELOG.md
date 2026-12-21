@@ -9,6 +9,8 @@ Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed
 ### Added
 - Update notice: once a day the app asks GitHub for the latest release. If it is newer, a tray balloon and a tray menu item open the Releases page (it never downloads or installs anything). Settings > General: on/off and "Check now"; "Skip this version" in the tray menu.
 
+- Settings dropdowns with more than 8 entries (fonts) filter as you type (accents ignored); Backspace edits, Enter picks the first match, Esc clears the text.
+
 ### Fixed
 - Faint ghost names and icons behind big stacks (pre-built tiles were left at 1% opacity).
 - Stack icons looked jagged: the three icons, tilt and shadow are now drawn once at 3x and shrunk. Non-square thumbnails (Images) keep their shape.

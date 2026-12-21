@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -98,6 +99,7 @@ namespace DesktopStacks
         /// WPF keeps the popup on screen.
         public static void ShowDropdown(FrameworkElement box, List<MenuItemSpec> items, int selected)
         {
+            MenuItemSpec first = null; // first match of the typed text (Enter picks it)
             Close();
             var theme = CurrentTheme();
             var popup = new Popup { Placement = PlacementMode.Relative, PlacementTarget = box, StaysOpen = false };
@@ -108,12 +110,60 @@ namespace DesktopStacks
             ScrollViewer scroll = null;
             // A long list (fonts) scrolls and opens below the box instead of over it.
             if (items.Count > maxRows) list = scroll = new ScrollViewer { Content = list, MaxHeight = maxRows * rowH, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            var frame = Frame(list, theme);
+            UIElement content = list;
+            Border frame = null;
+            if (items.Count > 8)
+            {
+                // Long list: typing filters it (accents ignored), Backspace edits, Enter picks the first match,
+                // Esc clears the text first and closes on the second press.
+                string text = "";
+                var hint = new TextBlock { FontFamily = new FontFamily(TextFont), FontSize = 13, Foreground = theme.Dim, VerticalAlignment = VerticalAlignment.Center };
+                var hintRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 4, 8, 6) };
+                hintRow.Children.Add(new TextBlock { Text = "\uE721", FontFamily = new FontFamily(IconFont), FontSize = 13, Foreground = theme.Dim, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+                hintRow.Children.Add(hint);
+                var shown = new Border { Child = list };
+                void Refresh()
+                {
+                    hint.Text = text.Length == 0 ? AppSettings.L("Gõ để tìm…", "Type to search…") : text;
+                    hint.Foreground = text.Length == 0 ? theme.Dim : theme.Text;
+                    var found = text.Length == 0 ? items : items.Where(i => i != null && Fold(i.Text).Contains(Fold(text))).ToList();
+                    UIElement l = BuildList(found, theme, popup);
+                    if (found.Count == 0) l = new TextBlock { Text = AppSettings.L("Không có kết quả", "No results"), FontFamily = new FontFamily(TextFont), FontSize = 14, Foreground = theme.Dim, Margin = new Thickness(12, 6, 8, 8) };
+                    if (found.Count > maxRows) l = new ScrollViewer { Content = l, MaxHeight = maxRows * rowH, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+                    shown.Child = l;
+                    if (text.Length > 0) first = found.FirstOrDefault(i => i != null);
+                }
+                Refresh();
+                var host = new StackPanel();
+                host.Children.Add(hintRow);
+                host.Children.Add(shown);
+                content = host;
+                frame = Frame(content, theme);
+                frame.PreviewTextInput += (s, e) =>
+                {
+                    if (e.Text.Length == 0 || char.IsControl(e.Text[0])) return;
+                    text += e.Text; Refresh(); e.Handled = true;
+                };
+                frame.PreviewKeyDown += (s, e) =>
+                {
+                    if (e.Key == Key.Back && text.Length > 0) { text = text[..^1]; Refresh(); e.Handled = true; }
+                    else if (e.Key == Key.Escape && text.Length > 0) { text = ""; Refresh(); e.Handled = true; }
+                    else if (e.Key == Key.Enter && first?.Run != null && text.Length > 0) { var run = first.Run; Run(popup, run); e.Handled = true; }
+                };
+            }
+            frame ??= Frame(content, theme);
             frame.MinWidth = box.ActualWidth + 8; // + the frame's padding on both sides
             popup.HorizontalOffset = -pad;
-            popup.VerticalOffset = scroll != null ? box.ActualHeight + 2 : (box.ActualHeight - rowH) / 2 - pad - Math.Max(0, selected) * rowH;
+            popup.VerticalOffset = scroll != null || items.Count > 8 ? box.ActualHeight + 2 : (box.ActualHeight - rowH) / 2 - pad - Math.Max(0, selected) * rowH;
             if (scroll != null) popup.Opened += (s, e) => scroll.ScrollToVerticalOffset(Math.Max(0, selected - maxRows / 2) * rowH);
             Open(popup, frame);
+        }
+
+        // Lower case without accents (đ -> d), so "ari" finds "Árial" and "dong" finds "Đồng".
+        static string Fold(string t)
+        {
+            var d = (t ?? "").ToLowerInvariant().Replace('đ', 'd').Normalize(System.Text.NormalizationForm.FormD);
+            return new string(d.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
         }
 
         /// Opens a plain menu (no icon row) at the mouse, e.g. for the tray icon. WPF keeps it on screen.
