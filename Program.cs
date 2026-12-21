@@ -110,7 +110,15 @@ namespace DesktopStacks
             StackNotify.Start();
             Bag.EnsureIcon();
             StackDrag.Start();
+            _tray.BalloonTipClicked += (s, a) => UpdateCheck.OpenPage();
+            UpdateCheck.Start();
             if (StartFolder != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => FolderPopup.Toggle(StartFolder));
+        }
+
+        public void ShowUpdateBalloon(string tag)
+        {
+            if (_tray == null || _exiting) return;
+            _tray.ShowBalloonTip(10000, "Desktop Stacks", AppSettings.L($"Có bản mới {tag}. Bấm để mở trang tải.", $"Version {tag} is available. Click to open the download page."), System.Windows.Forms.ToolTipIcon.Info);
         }
 
         SettingsWindow _settings;
@@ -188,6 +196,13 @@ namespace DesktopStacks
             }
             if ((s.TrayGroups & 4) != 0)
                 menu.Add(new() { Glyph = "", Text = L("Tạm dừng (hiện icon Windows)", "Pause (show Windows icons)"), Run = Pause });
+            if (UpdateCheck.ShowInMenu)
+            {
+                string tag = UpdateCheck.Available.Value.Tag;
+                menu.Add(new() { Glyph = "\uE896", Text = L($"Có bản mới {tag} – mở trang tải", $"New version {tag} – open download page"), Run = UpdateCheck.OpenPage });
+                menu.Add(new() { Glyph = "\uE711", Text = L("Bỏ qua bản này", "Skip this version"), Run = UpdateCheck.Skip });
+                menu.Add(null);
+            }
             menu.Add(new() { Glyph = "", Text = L("Cài đặt…", "Settings…"), Run = ShowSettings });
             menu.Add(new() { Glyph = "", Text = L("Thoát (hiện lại icon desktop)", "Exit (show desktop icons again)"), Run = ExitApp });
             return menu;

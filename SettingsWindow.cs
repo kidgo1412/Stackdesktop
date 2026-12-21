@@ -139,6 +139,14 @@ namespace DesktopStacks
             p.Children.Add(Setting("", L("Ngôn ngữ", "Language"), null,
                 Dropdown(new[] { "Tiếng Việt", "English" }, s.English ? 1 : 0, i => AppSettings.Update(x => x.English = i == 1))));
 
+            p.Children.Add(Setting("\uE895", L("Kiểm tra bản cập nhật", "Check for updates"),
+                string.IsNullOrEmpty(UpdateCheck.Status) ? L("Mỗi ngày hỏi GitHub một lần; chỉ báo, không tự cài", "Asks GitHub once a day; only tells you, never installs") : UpdateCheck.Status,
+                Toggle(s.CheckUpdates, on => AppSettings.Update(x => x.CheckUpdates = on)),
+                Button(L("Kiểm tra ngay", "Check now"), false, async () => { await UpdateCheck.Check(true); Build(); })));
+            if (UpdateCheck.Available != null)
+                p.Children.Add(Setting("\uE896", L("Có bản mới", "Update available") + " " + UpdateCheck.Available.Value.Tag, null,
+                    Button(L("Mở trang tải", "Open download page"), true, UpdateCheck.OpenPage)));
+
             int[] speeds = { 420, 250, 150 };
             p.Children.Add(Setting("\uE916", L("Tốc độ hiệu ứng", "Animation speed"), L("Dùng chung cho stack trên desktop, stack trên taskbar và bag", "For desktop stacks, taskbar stacks and bags alike"),
                 Dropdown(new[] { L("Chậm", "Slow"), L("Vừa", "Normal"), L("Nhanh", "Fast") }, Array.IndexOf(speeds, speeds.MinBy(v => Math.Abs(v - s.AnimMs))), i => AppSettings.Update(x => x.AnimMs = speeds[i]))));

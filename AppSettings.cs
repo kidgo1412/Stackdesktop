@@ -48,6 +48,9 @@ namespace DesktopStacks
         public double StackRows { get; set; }          // visible rows (x.5 shows there is more); 0 = automatic (4.5)
         public bool TrayBags { get; set; } = true;  // tray menu: the bags group
         public int TrayGroups { get; set; } = 7;  // tray menu groups shown: 1 desktop, 2 taskbar stacks, 4 pause
+        public bool CheckUpdates { get; set; } = true; // ask GitHub once a day whether a newer release exists (only reports)
+        public string UpdateNotified { get; set; } = ""; // newest version already announced with a tray balloon
+        public string SkipVersion { get; set; } = "";    // version the user chose to skip
         public bool BadgeAccent { get; set; }   // count badge in the Windows accent colour
         public string BadgeColor { get; set; } = "#007AFF"; // otherwise this colour
 
