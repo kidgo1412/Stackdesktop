@@ -269,6 +269,17 @@ namespace DesktopStacks
                 IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
                 try { GetDIBits(dc, hbm, 0, (uint)h, buf, ref bmi, 0); }
                 finally { DeleteDC(dc); }
+                // Some handlers return straight alpha (a colour above its alpha is impossible when premultiplied).
+                // Taken as premultiplied, the soft edges get a light fringe once the icon is scaled: premultiply them.
+                int bad = 0;
+                for (int i = 0; i < buf.Length; i += 4)
+                    if (buf[i] > buf[i + 3] || buf[i + 1] > buf[i + 3] || buf[i + 2] > buf[i + 3]) bad++;
+                if (bad > 16)
+                    for (int i = 0; i < buf.Length; i += 4)
+                    {
+                        int a = buf[i + 3];
+                        buf[i] = (byte)(buf[i] * a / 255); buf[i + 1] = (byte)(buf[i + 1] * a / 255); buf[i + 2] = (byte)(buf[i + 2] * a / 255);
+                    }
                 bs = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, buf, stride);
             }
             bs.Freeze();

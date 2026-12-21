@@ -289,7 +289,7 @@ namespace DesktopStacks
             _new.RemoveWhere(p => !livePaths.Contains(p));
             _items = list;
             // Drop icons of deleted files and of older versions of changed files.
-            var keys = list.Select(IconKey).ToHashSet();
+            var keys = list.Select(i => IconKey(i)).Concat(list.Select(i => IconKey(i, true))).ToHashSet();
             foreach (var old in _icons.Keys.Where(k => !keys.Contains(k)).ToList()) _icons.Remove(old);
             Layout();
             UpdatePanel();
@@ -578,7 +578,13 @@ namespace DesktopStacks
             _canvas.Children.Add(t);
             _warm[next.Key] = t;
             // Once drawn, fully transparent: it keeps its bitmap but costs nothing in other animations' frames.
-
+            // (At 0.01 it stayed faintly visible: 27 of them stacked behind a stack showed as ghost names and icons.)
+            string key = next.Key;
+            Dispatcher.InvokeAsync(async () =>
+            {
+                await System.Threading.Tasks.Task.Delay(200); // let the first frame draw it
+                if (_warm.TryGetValue(key, out var w) && w == t) t.Opacity = 0;
+            }, DispatcherPriority.ApplicationIdle);
         }
 
         static readonly IEasingFunction Ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
@@ -681,6 +687,7 @@ namespace DesktopStacks
                 Width = IconSize, Height = IconSize, VerticalAlignment = VerticalAlignment.Bottom,
                 Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.5 }, // same as the stack icons
             };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality); // 96+ px source shrunk: bilinear looked soft
             t.IconHost.Children.Add(img);
             LoadIcon(img, item);
             // A file new since the last scan: a small dot, shown once (consumed here) when its tile first appears
@@ -721,8 +728,10 @@ namespace DesktopStacks
                 else e.Effects = DragDropEffects.None;
             };
             GrowOnDrag(t);
-            t.IconHost.Children.Add(new Image { Width = IconSize, Height = IconSize, VerticalAlignment = VerticalAlignment.Bottom, Source = _binIcon,
-                Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.5 } });
+            var binImg = new Image { Width = IconSize, Height = IconSize, VerticalAlignment = VerticalAlignment.Bottom, Source = _binIcon,
+                Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.5 } };
+            RenderOptions.SetBitmapScalingMode(binImg, BitmapScalingMode.HighQuality);
+            t.IconHost.Children.Add(binImg);
             return t;
         }
 
@@ -800,19 +809,37 @@ namespace DesktopStacks
             double[] dx = { -4, 4, 0 };
             var shown = group.Take(3).Reverse().ToList();
             int start = 3 - shown.Count;
-            for (int i = 0; i < shown.Count; i++)
+            // The three icons, their tilt and the shadow are drawn once into one bitmap at the real pixel size,
+            // so the screen shows it 1:1 (live rotation + shadow + scaling in software rendering looked broken up).
+            double S = Math.Round(IconSize * 0.86), W = S + 16, H = S + 12; // room for the tilt, and 8 below for the shadow
+            var img = new Image { Width = W, Height = H, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, -8), Tag = t.StackSig };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.Fant);
+            t.IconHost.Children.Add(img);
+            var layers = shown.Select((it, i) => (it, a: angle[start + i], x: dx[start + i])).ToList();
+            int missing = 0;
+            void Compose()
             {
-                var img = new Image
-                {
-                    Width = IconSize * 0.86, Height = IconSize * 0.86,
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    RenderTransformOrigin = new Point(0.5, 1),
-                    RenderTransform = new TransformGroup { Children = { new RotateTransform(angle[start + i]), new TranslateTransform(dx[start + i], 0) } },
-                    Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.5 },
-                };
-                t.IconHost.Children.Add(img);
-                LoadIcon(img, shown[i]);
+                if ((string)img.Tag != t.StackSig) return; // the stack changed meanwhile
+                double sc = VisualTreeHelper.GetDpi(this).DpiScaleX * 3; // 3x supersampling: tilted edges come out smooth
+                var dv = new DrawingVisual { Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.5 } };
+                using (var dc = dv.RenderOpen())
+                    foreach (var l in layers)
+                    {
+                        if (!_icons.TryGetValue(IconKey(l.it, true), out var src) || src == null) continue;
+                        dc.PushTransform(new TransformGroup { Children = { new RotateTransform(l.a, W / 2, H - 8), new TranslateTransform(l.x, 0) } });
+                        double ar = (double)((System.Windows.Media.Imaging.BitmapSource)src).PixelWidth / ((System.Windows.Media.Imaging.BitmapSource)src).PixelHeight;
+                        double w = ar >= 1 ? S : S * ar, h = ar >= 1 ? S / ar : S; // thumbnails are not square: keep the shape
+                        dc.DrawImage(src, new Rect((W - w) / 2, H - 8 - h, w, h));
+                        dc.Pop();
+                    }
+                var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Round(W * sc), (int)Math.Round(H * sc), 96 * sc, 96 * sc, PixelFormats.Pbgra32);
+                rtb.Render(dv);
+                rtb.Freeze();
+                img.Source = rtb; // 3x pixels shrunk by WPF's best filter
             }
+            foreach (var l in layers)
+                if (!_icons.ContainsKey(IconKey(l.it, true))) { missing++; LoadInBackground(l.it, null, true, () => { if (--missing == 0) Compose(); }); }
+            if (missing == 0) Compose();
             var badge = new Border
             {
                 Background = new SolidColorBrush(AppSettings.Badge()),
@@ -831,9 +858,12 @@ namespace DesktopStacks
         }
 
         // Pixels really shown on this screen; smaller sizes share one image.
-        int IconPx => Math.Max(96, (int)Math.Ceiling(IconSize * VisualTreeHelper.GetDpi(this).DpiScaleX));
+        int IconPx => Math.Min(256, Math.Max(96, 2 * (int)Math.Round(IconSize * VisualTreeHelper.GetDpi(this).DpiScaleX))); // shell scales its 256 px icon down well; asking a size near the hand-drawn ones gave rough edges
 
-        string IconKey(DItem item) => item.Path + "|" + item.Stamp + "|" + IconPx;
+        // Stack icons: asked from the shell at 3x their size and composed at 3x (see FillStack).
+        int StackPx => Math.Min(256, 3 * (int)Math.Round(Math.Round(IconSize * 0.86) * VisualTreeHelper.GetDpi(this).DpiScaleX)); // 3x: drawn at 3x, then shrunk (smooth edges)
+
+        string IconKey(DItem item, bool stack = false) => item.Path + "|" + item.Stamp + "|" + (stack ? "s" + StackPx : IconPx.ToString());
 
         ImageSource IconOf(DItem item)
         {
@@ -842,25 +872,26 @@ namespace DesktopStacks
             return src;
         }
 
-        void LoadIcon(Image img, DItem item)
+        void LoadIcon(Image img, DItem item, bool stack = false)
         {
-            if (_icons.TryGetValue(IconKey(item), out var cached)) { img.Source = cached; return; }
-            LoadInBackground(item, img);
+            if (_icons.TryGetValue(IconKey(item, stack), out var cached)) { img.Source = cached; return; }
+            LoadInBackground(item, img, stack);
         }
 
         // Icons and thumbnails can take seconds: made on the icon thread, so the desktop stays clickable.
-        void LoadInBackground(DItem item, Image img)
+        void LoadInBackground(DItem item, Image img, bool stack = false, Action done = null)
         {
-            string key = IconKey(item), path = item.Path;
-            int px = IconPx;
+            string key = IconKey(item, stack), path = item.Path;
+            int px = stack ? StackPx : IconPx;
             Native.OnIconThread(() =>
             {
                 var src = Native.GetShellImage(path, px);
                 Dispatcher.BeginInvoke(() =>
                 {
-                    if (IconKey(item) != key) return; // icon size changed meanwhile: a newer load follows
+                    if (IconKey(item, stack) != key) return; // icon size changed meanwhile: a newer load follows
                     if (!_icons.TryGetValue(key, out var have)) _icons[key] = have = src;
                     if (img != null) img.Source = have;
+                    done?.Invoke();
                 });
             });
         }
