@@ -18,8 +18,6 @@ namespace DesktopStacks
     /// so nothing opens for clicks, taskbar re-ordering or other drags. It is removed as soon as the button is released.
     static class StackDrag
     {
-        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
-
         const double HoldMs = 550;
         static readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromMilliseconds(60) };
         static bool _down, _armed;
@@ -35,7 +33,7 @@ namespace DesktopStacks
         static void Poll()
         {
             if (!AppSettings.Current.StackSpringOpen) return;
-            bool lb = GetAsyncKeyState(SystemParameters.SwapButtons ? 0x02 : 0x01) < 0;
+            bool lb = Native.GetAsyncKeyState(SystemParameters.SwapButtons ? 0x02 : 0x01) < 0;
             if (!lb)
             {
                 if (_down) { _down = _armed = false; Clear(); }

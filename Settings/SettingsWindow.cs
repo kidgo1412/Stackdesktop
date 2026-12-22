@@ -883,10 +883,6 @@ namespace DesktopStacks
             return Setting(bag ? "" : "", bag ? L("Icon của bag", "The bag's icon") : name, bag ? null : folder, buttons);
         }
 
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-        [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);
-        [StructLayout(LayoutKind.Sequential)] struct MARGINS { public int l, r, t, b; }
-
         // Windows 11 Mica background and a title bar that follows the dark / light theme.
         void Mica() => Mica(this);
 
@@ -894,12 +890,12 @@ namespace DesktopStacks
         {
             var src = HwndSource.FromHwnd(new WindowInteropHelper(w).Handle);
             src.CompositionTarget.BackgroundColor = Colors.Transparent;
-            var m = new MARGINS { l = -1, r = -1, t = -1, b = -1 };
-            DwmExtendFrameIntoClientArea(src.Handle, ref m);
+            var m = new Native.MARGINS { l = -1, r = -1, t = -1, b = -1 };
+            Native.DwmExtendFrameIntoClientArea(src.Handle, ref m);
             int dark = _light ? 0 : 1;
-            DwmSetWindowAttribute(src.Handle, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, ref dark, 4);
+            Native.DwmSetWindowAttribute(src.Handle, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, ref dark, 4);
             int mica = 2; // DWMSBT_MAINWINDOW
-            DwmSetWindowAttribute(src.Handle, 38 /*DWMWA_SYSTEMBACKDROP_TYPE*/, ref mica, 4);
+            Native.DwmSetWindowAttribute(src.Handle, 38 /*DWMWA_SYSTEMBACKDROP_TYPE*/, ref mica, 4);
         }
     }
 }

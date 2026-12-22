@@ -242,11 +242,9 @@ namespace DesktopStacks
             IntPtr h = bmp.GetHicon();
             using var tmp = System.Drawing.Icon.FromHandle(h);
             var icon = (System.Drawing.Icon)tmp.Clone(); // owns its own copy, so the old one can be freed on a redraw
-            DestroyIcon(h);
+            Native.DestroyIcon(h);
             return icon;
         }
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
         void ShowMain()
         {

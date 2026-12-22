@@ -24,8 +24,6 @@ namespace DesktopStacks
         [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder sb, int n);
-        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
         struct POINT { public int X, Y; }
         struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData, flags, time; public IntPtr extra; }
@@ -69,14 +67,14 @@ namespace DesktopStacks
                 if (msg == 0x201 /*WM_LBUTTONDOWN*/)
                 {
                     _pressed = IsDesktopWindow(WindowFromPoint(m.pt));
-                    bool ctrl = (GetAsyncKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0;
+                    bool ctrl = (Native.GetAsyncKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0;
                     if (_pressed) Dispatcher.BeginInvoke(() => OnDesktopDown(m.pt, ctrl));
                     _swallowed = _pressed && Native.HasFocusNoMenu(_hookHwnd) && Native.InPrimaryWorkArea(m.pt.X, m.pt.Y);
                     if (_swallowed) return (IntPtr)1;
                     if (_pressed) OwnByDesktop();
                 }
                 else if (msg == 0x204 /*WM_RBUTTONDOWN*/ && IsDesktopWindow(WindowFromPoint(m.pt))) OwnByDesktop();
-                else if (msg == 0x20A /*WM_MOUSEWHEEL*/ && _maxScroll > 0 && (GetAsyncKeyState(0x11) & 0x8000) == 0 && IsDesktopWindow(WindowFromPoint(m.pt)))
+                else if (msg == 0x20A /*WM_MOUSEWHEEL*/ && _maxScroll > 0 && (Native.GetAsyncKeyState(0x11) & 0x8000) == 0 && IsDesktopWindow(WindowFromPoint(m.pt)))
                 {
                     int dir = -Math.Sign((short)(m.mouseData >> 16));
                     Dispatcher.BeginInvoke(() =>
@@ -120,7 +118,7 @@ namespace DesktopStacks
         static bool IsDesktopWindow(IntPtr h)
         {
             var sb = new System.Text.StringBuilder(32);
-            GetClassName(GetAncestor(h, 2 /*GA_ROOT*/), sb, sb.Capacity);
+            Native.GetClassName(GetAncestor(h, 2 /*GA_ROOT*/), sb, sb.Capacity);
             return sb.ToString() is "Progman" or "WorkerW";
         }
 

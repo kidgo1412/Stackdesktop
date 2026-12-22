@@ -65,7 +65,6 @@ namespace DesktopStacks
         [DllImport("user32.dll")] static extern IntPtr CreatePopupMenu();
         [DllImport("user32.dll")] static extern bool DestroyMenu(IntPtr h);
         [DllImport("user32.dll")] static extern int TrackPopupMenuEx(IntPtr h, uint flags, int x, int y, IntPtr hwnd, IntPtr tpm);
-        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
 
         // Undocumented uxtheme exports (by ordinal) that Explorer itself uses so menus follow the dark/light theme.
         [DllImport("uxtheme.dll", EntryPoint = "#135")] static extern int SetPreferredAppMode(int mode);
@@ -166,7 +165,7 @@ namespace DesktopStacks
             WithMenu(hwnd, paths, extended, (ctx, cm, menu) =>
             {
                 _activeMenu = cm;
-                SetForegroundWindow(hwnd); // so the menu closes when clicking elsewhere
+                Native.SetForegroundWindow(hwnd); // so the menu closes when clicking elsewhere
                 int cmd = TrackPopupMenuEx(menu, 0x100 /*TPM_RETURNCMD*/ | 0x2 /*TPM_RIGHTBUTTON*/, x, y, hwnd, IntPtr.Zero);
                 _activeMenu = null;
                 if (cmd <= 0) return null;
@@ -292,7 +291,6 @@ namespace DesktopStacks
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IShellItem item);
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint n);
-        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
         public record OpenWithApp(string Name, System.Windows.Media.ImageSource Icon, Action<string> Open);
 
@@ -318,7 +316,7 @@ namespace DesktopStacks
                             System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
                         src.Freeze();
                         icon = src;
-                        DestroyIcon(small[0]);
+                        Native.DestroyIcon(small[0]);
                     }
                 }
                 list.Add(new OpenWithApp(name, icon, file =>

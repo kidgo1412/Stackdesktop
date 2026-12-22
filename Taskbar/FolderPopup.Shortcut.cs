@@ -166,7 +166,6 @@ namespace DesktopStacks
         // ---- hand-over from the shortcut's process ----
 
         [StructLayout(LayoutKind.Sequential)] struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string name);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, ref COPYDATASTRUCT l);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
         [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint pid);
@@ -200,7 +199,7 @@ namespace DesktopStacks
         {
             IntPtr hwnd = IntPtr.Zero;
             // Right after the app starts (e.g. at log-on) its window may not exist yet.
-            for (int i = 0; i < 30 && (hwnd = FindWindow(null, IpcTitle)) == IntPtr.Zero; i++) System.Threading.Thread.Sleep(100);
+            for (int i = 0; i < 30 && (hwnd = Native.FindWindow(null, IpcTitle)) == IntPtr.Zero; i++) System.Threading.Thread.Sleep(100);
             if (hwnd == IntPtr.Zero) return;
             GetWindowThreadProcessId(hwnd, out uint pid);
             AllowSetForegroundWindow(pid);

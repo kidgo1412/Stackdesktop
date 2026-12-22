@@ -55,7 +55,7 @@ namespace DesktopStacks
 
         void ReleaseOwner()
         {
-            if (Native.ExplorerMenuInFront || GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0) return; // next tick
+            if (Native.ExplorerMenuInFront || Native.GetAsyncKeyState(1) < 0 || Native.GetAsyncKeyState(2) < 0) return; // next tick
             _ownerRelease.Stop();
             Native.SetWindowLongPtr(Hwnd, Native.GWLP_HWNDPARENT, IntPtr.Zero);
             KeepAboveDesktop();

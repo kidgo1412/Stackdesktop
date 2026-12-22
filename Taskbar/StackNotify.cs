@@ -303,7 +303,7 @@ namespace DesktopStacks
                 foreach (string cls in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
                 {
                     tray = IntPtr.Zero;
-                    while ((tray = FindWindowEx(IntPtr.Zero, tray, cls, null)) != IntPtr.Zero)
+                    while ((tray = Native.FindWindowEx(IntPtr.Zero, tray, cls, null)) != IntPtr.Zero)
                     {
                         var root = AutomationElement.FromHandle(tray);
                         var buttons = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
@@ -318,8 +318,5 @@ namespace DesktopStacks
             catch (Exception) { }
             return Rect.Empty;
         }
-
-        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-        static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     }
 }

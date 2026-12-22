@@ -197,9 +197,6 @@ namespace DesktopStacks
             SnapsToDevicePixels = true,
         };
 
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-        [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);
-        [StructLayout(LayoutKind.Sequential)] struct MARGINS { public int l, r, t, b; }
         [StructLayout(LayoutKind.Sequential)] struct ACCENTPOLICY { public int AccentState, AccentFlags; public uint GradientColor; public int AnimationId; }
         [StructLayout(LayoutKind.Sequential)] struct WINCOMPATTRDATA { public int Attribute; public IntPtr Data; public int SizeOfData; }
         [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WINCOMPATTRDATA data);
@@ -216,12 +213,12 @@ namespace DesktopStacks
 
         public static void Acrylic(IntPtr hwnd, bool light, uint tint)
         {
-            var m = new MARGINS { l = -1, r = -1, t = -1, b = -1 };
-            DwmExtendFrameIntoClientArea(hwnd, ref m);
+            var m = new Native.MARGINS { l = -1, r = -1, t = -1, b = -1 };
+            Native.DwmExtendFrameIntoClientArea(hwnd, ref m);
             int dark = light ? 0 : 1;
-            DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, ref dark, 4);
+            Native.DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, ref dark, 4);
             int round = 2; // DWMWCP_ROUND
-            DwmSetWindowAttribute(hwnd, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE*/, ref round, 4);
+            Native.DwmSetWindowAttribute(hwnd, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE*/, ref round, 4);
             // The system "transient" backdrop is a heavy grey; the accent API blurs what is behind
             // with our own tint (AABBGGRR), which is much closer to the real menu.
             var accent = new ACCENTPOLICY { AccentState = 4 /*ACCENT_ENABLE_ACRYLICBLURBEHIND*/, AccentFlags = 2, GradientColor = tint };

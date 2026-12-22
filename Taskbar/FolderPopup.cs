@@ -425,7 +425,6 @@ namespace DesktopStacks
         // Settings > General > Animation speed, the same for the whole app (250 ms = normal = 1).
         static double Speed => AppSettings.Current.AnimMs / 250.0;
 
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-        static void Cloak(IntPtr hwnd, bool on) { int v = on ? 1 : 0; DwmSetWindowAttribute(hwnd, 13 /*DWMWA_CLOAK*/, ref v, 4); }
+        static void Cloak(IntPtr hwnd, bool on) { int v = on ? 1 : 0; Native.DwmSetWindowAttribute(hwnd, 13 /*DWMWA_CLOAK*/, ref v, 4); }
     }
 }
