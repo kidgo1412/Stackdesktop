@@ -188,67 +188,121 @@ namespace DesktopStacks
         }
 
         /// Count of new files at the button's top-right corner; follows the button as the taskbar changes.
-        class Badge : Overlay
+        /// A child window of the taskbar: opening Start lifts the taskbar into a window band above every topmost
+        /// window, and a click on the taskbar puts it on top too; only a child stays visible through both.
+        /// A child shares its input queue with Explorer, so all badges live on a thread of their own that never waits.
+        class Badge
         {
-            const double D = 18;
+            const double D = 18, W = 32;
+            static readonly Dispatcher _thread = StartThread();
             readonly string _button;
-            readonly TextBlock _text = new() { Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) };
-            readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
             readonly HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase); // a file written many times counts once
             public HashSet<string> Files => new(_files, StringComparer.OrdinalIgnoreCase);
 
-            public Badge(string button)
+            // Below: used on the badge thread only.
+            HwndSource _src;
+            IntPtr _tray;
+            string _count;
+            TextBlock _text;
+            DispatcherTimer _timer;
+            bool _closed, _looking; // _looking: a lookup is still running, skip this tick
+            int _missed;
+
+            static Dispatcher StartThread()
             {
-                _button = button;
-                Width = 32; Height = D;
-                Content = new Border { MinWidth = D, Height = D, CornerRadius = new CornerRadius(D / 2), Padding = new Thickness(5, 0, 5, 0), HorizontalAlignment = HorizontalAlignment.Left,
-                                       Background = new SolidColorBrush(Tint()), BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(0.5), Child = _text };
-                _timer.Tick += (s, e) => Follow();
-                Closed += (s, e) => _timer.Stop();
+                using var ready = new System.Threading.ManualResetEventSlim();
+                Dispatcher d = null;
+                var t = new System.Threading.Thread(() => { d = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); }) { IsBackground = true, Name = "Taskbar badges" };
+                t.SetApartmentState(System.Threading.ApartmentState.STA);
+                t.Start();
+                ready.Wait();
+                return d;
             }
+
+            public Badge(string button) => _button = button;
 
             public void Add(string path)
             {
                 _files.Add(path);
                 int n = _files.Count;
-                _text.Text = n > 99 ? "99+" : n.ToString();
-                if (!IsVisible) Show();
-                Follow();
-                _timer.Start();
+                _thread.BeginInvoke(() =>
+                {
+                    if (_closed) return;
+                    _count = n > 99 ? "99+" : n.ToString();
+                    if (_text != null) _text.Text = _count;
+                    if (_timer == null)
+                    {
+                        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                        _timer.Tick += (s, e) => Follow();
+                        _timer.Start();
+                    }
+                    Follow();
+                });
             }
 
-            bool _looking; // a lookup is still running: skip this tick
+            public void Close() => _thread.BeginInvoke(() => { _closed = true; _timer?.Stop(); _src?.Dispose(); });
 
             async void Follow()
             {
-                // UI Automation asks Explorer and waits for it: off the UI thread, or a busy taskbar freezes
-                // the whole app (desktop clicks are swallowed by the hook and never handled).
+                // UI Automation asks Explorer and waits for it: never on this thread or the UI thread.
                 if (_looking) return;
                 _looking = true;
-                Rect r;
+                Rect r; IntPtr tray = IntPtr.Zero;
+                try { r = await System.Threading.Tasks.Task.Run(() => FindButton(_button, out tray)); }
+                finally { _looking = false; }
+                if (_closed) return; // the stack was opened while looking
+                if (r.IsEmpty)
+                {
+                    // One failed lookup is no reason to blink: hide once the button is really gone.
+                    if (++_missed >= 3 && _src is { IsDisposed: false }) ShowWindow(_src.Handle, 0);
+                    return;
+                }
+                _missed = 0;
                 try
                 {
-                    // Hidden over full-screen apps (video, games, slides); the count stays.
-                    r = Native.FullScreenAppInFront() ? Rect.Empty : await System.Threading.Tasks.Task.Run(() => FindButton(_button));
+                    // Gone after an Explorer restart; another taskbar when the button moved to another monitor.
+                    if (_src == null || _src.IsDisposed || tray != _tray) Create(tray);
+                    double k = _src.CompositionTarget.TransformToDevice.M11;
+                    // Top-right of the button, a little inside.
+                    var pt = new POINT { X = (int)(r.Right - (D + 6) * k), Y = (int)(r.Top + 4 * k) };
+                    ScreenToClient(tray, ref pt);
+                    Native.SetWindowPos(_src.Handle, IntPtr.Zero /*TOP of the taskbar's children*/, pt.X, pt.Y, (int)(W * k), (int)(D * k), Native.SWP_NOACTIVATE | 0x40 /*SWP_SHOWWINDOW*/);
                 }
-                finally { _looking = false; }
-                if (!IsVisible) return; // closed while looking (the stack was opened)
-                if (r.IsEmpty) { Opacity = 0; return; }
-                Opacity = 1;
-                double k = Scale;
-                // Top-right of the button, a little inside.
-                PlaceAt(new Rect(r.Right - (D + 6) * k, r.Top + 4 * k, Width * k, Height * k));
+                catch (Exception) { } // the taskbar went away meanwhile: next tick
+            }
+
+            void Create(IntPtr tray)
+            {
+                _src?.Dispose();
+                _src = null;
+                _src = new HwndSource(new HwndSourceParameters("DesktopStacksBadge")
+                {
+                    ParentWindow = tray, UsesPerPixelTransparency = true, Width = 1, Height = 1,
+                    WindowStyle = 0x40000000 /*WS_CHILD, shown once placed*/, ExtendedWindowStyle = 0x20 /*TRANSPARENT: click-through*/,
+                });
+                _tray = tray;
+                _text = new TextBlock { Text = _count, Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) };
+                _src.RootVisual = new Border { MinWidth = D, Height = D, CornerRadius = new CornerRadius(D / 2), Padding = new Thickness(5, 0, 5, 0), HorizontalAlignment = HorizontalAlignment.Left,
+                                               Background = new SolidColorBrush(Tint()), BorderBrush = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), BorderThickness = new Thickness(0.5), Child = _text };
             }
         }
 
+        struct POINT { public int X, Y; }
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hwnd, ref POINT p);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
+
         /// The taskbar button's screen rectangle (physical px), found through UI Automation by its name.
-        internal static Rect FindButton(string name)
+        internal static Rect FindButton(string name) => FindButton(name, out _);
+
+        /// Also the taskbar window (one per monitor) that holds the button.
+        static Rect FindButton(string name, out IntPtr tray)
         {
+            tray = IntPtr.Zero;
             try
             {
                 foreach (string cls in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
                 {
-                    IntPtr tray = IntPtr.Zero;
+                    tray = IntPtr.Zero;
                     while ((tray = FindWindowEx(IntPtr.Zero, tray, cls, null)) != IntPtr.Zero)
                     {
                         var root = AutomationElement.FromHandle(tray);

@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org). Downloads are on the 
 
 Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed from the development notes so the history is easy to follow.
 
+## [Unreleased]
+
+### Fixed
+- The count badge on a taskbar stack no longer disappears while Start is open or for a moment after a taskbar click or Win+D: it is now part of the taskbar window.
+
 ## [1.0.6] - 2026-12-21
 
 ### Added
