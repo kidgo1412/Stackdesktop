@@ -29,6 +29,7 @@ Not tested: Windows 10, other Windows 11 builds, several monitors (desktop stack
 - Files group by kind (or date) into stacks: three tilted icons with a count badge. Click to open; items fly out and back.
 - Big stacks (over 12 items by default) can open as a panel beside the tile. Settings > Desktop > Open stacks: Spread / Panel / Auto.
 - Multi-select, drag and drop, rename (F2), cut / copy / paste, delete, arrow keys, Recycle Bin tile.
+- Your look: an own icon per stack, or only its newest item; all icons in one colour, with a glass, gel or silk effect, or in the same rounded frame.
 - Windows 11 look-alike right-click menu, plus the classic menu on Shift+right-click.
 
 **Useful: search**

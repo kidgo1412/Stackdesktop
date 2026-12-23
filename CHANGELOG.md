@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org). Downloads are on the 
 
 Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed from the development notes so the history is easy to follow.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-23
 
 ### Added
 - A desktop stack can have its own icon: right-click the stack > Change icon (picture, .ico, .exe, .dll).
