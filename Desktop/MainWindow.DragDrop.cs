@@ -27,7 +27,8 @@ namespace DesktopStacks
                 : _sel.Contains(t) ? SelectedFiles().ToHashSet() : new HashSet<Tile> { t };
             SetDragging(mine);
             var icons = files.Take(3).Select(f => _items.Find(i => i.Path == f)).Where(i => i != null).Select(IconOf).ToList();
-            var ghost = new DragGhost(icons, files.Count, t.IsStack ? IconSize * 0.86 : IconSize); // as drawn on the tile
+            if (t.OneIcon) icons = new List<ImageSource> { ((System.Windows.Controls.Image)t.IconHost.Children[0]).Source };
+            var ghost = new DragGhost(icons, files.Count, IconSize * StackScale(t)); // as drawn on the tile
             ghost.Show();
             ghost.Follow();
 
@@ -80,6 +81,9 @@ namespace DesktopStacks
             return IsDesktopWindow(WindowFromPoint(new POINT { X = (int)p.X, Y = (int)p.Y }));
         }
 
+        // The three icons of a stack are drawn smaller than a single icon.
+        static double StackScale(Tile t) => t.IsStack && !t.IsBin && !t.OneIcon ? 0.86 : 1;
+
         // Dropped on our tile: the icons vanish into it. Not dropped: they fly back home.
         async void EndDrag(Tile source, DragGhost ghost, HashSet<Tile> mine, bool dropped)
         {
@@ -94,7 +98,7 @@ namespace DesktopStacks
             else
             {
                 var host = goal.IconHost;
-                ghost.FlyTo(host.PointToScreen(new Point(host.ActualWidth / 2, host.ActualHeight - IconSize * (goal.IsStack && !goal.IsBin ? 0.86 : 1) / 2)), into, into ? 220 : 280, Done);
+                ghost.FlyTo(host.PointToScreen(new Point(host.ActualWidth / 2, host.ActualHeight - IconSize * StackScale(goal) / 2)), into, into ? 220 : 280, Done);
             }
             // Moved files disappear with the next rescan: keep them dimmed until then, instead of a flash.
             await System.Threading.Tasks.Task.Delay(1200);

@@ -174,6 +174,13 @@ namespace DesktopStacks
             p.Children.Add(Setting("", L("Cỡ icon", "Icon size"), L("Ctrl + lăn chuột trên desktop cũng đổi được", "Ctrl + scroll on the desktop changes it too"),
                 Dropdown(new[] { L("Rất nhỏ", "Tiny") }.Concat(smallLarge).ToArray(), Array.IndexOf(sizes, sizes.MinBy(v => Math.Abs(v - s.IconSize))) /* Ctrl+wheel sets sizes in between */, i => AppSettings.Update(x => x.IconSize = sizes[i]))));
             p.Children.Add(Setting("", L("Khoảng cách", "Spacing"), L("Khoảng trống thêm giữa các icon", "Extra room between the icons"), SpacingSlider()));
+            p.Children.Add(Setting("\uE790", L("Màu icon", "Icon colour"), L("Một màu cho mọi icon trên desktop; ảnh và video giữ màu gốc", "One colour for every desktop icon; pictures and videos keep theirs"),
+                Dropdown(new[] { L("Gốc", "Original"), L("Theo Windows", "Windows accent"), L("Tự chọn", "Custom") }, s.IconTint, i => AppSettings.Update(x => x.IconTint = i)),
+                s.IconTint == 2 ? ColorPicker(() => AppSettings.Current.IconTintColor, (x, v) => x.IconTintColor = v) : null));
+            p.Children.Add(Setting("\uE706", L("Hiệu ứng icon", "Icon effect"), L("Dùng được cả khi giữ màu gốc", "Works with the original colours too"),
+                Dropdown(new[] { L("Phẳng", "Flat"), L("Kính lỏng", "Liquid glass"), L("Gel mọng", "Gel"), L("Vệt lụa", "Silk") }, s.IconGloss, i => AppSettings.Update(x => x.IconGloss = i))));
+            p.Children.Add(Setting("\uE91B", L("Khung icon", "Icon frame"), L("Mọi icon cùng một hình bo góc; trắng và đen hơi trong", "Every icon in the same rounded shape; white and black are slightly see-through"),
+                Dropdown(new[] { L("Không", "None"), L("Trắng", "White"), L("Đen", "Black"), L("Màu", "Colour") }, s.IconFrame, i => AppSettings.Update(x => x.IconFrame = i))));
 
             Header(p, L("Chữ và badge", "Text and badges"));
             var fonts = Fonts.SystemFontFamilies.Select(f => f.Source).Where(n => !n.Contains('#')).Distinct().OrderBy(n => n).ToArray();
@@ -197,6 +204,8 @@ namespace DesktopStacks
                 Dropdown(new[] { L("Loại file", "Kind"), L("Ngày sửa", "Date modified") }, s.GroupByDate ? 1 : 0, i => AppSettings.Update(x => x.GroupByDate = i == 1))));
             p.Children.Add(Setting("", L("Sắp xếp theo", "Sort by"), null, SortChoice(s.SortBy, s.SortDesc,
                 i => AppSettings.Update(x => x.SortBy = i), d => AppSettings.Update(x => x.SortDesc = d))));
+            p.Children.Add(Setting("\uE8B9", L("Icon của stack", "Stack icon"), L("Chuột phải vào một stack để đổi icon riêng cho nó", "Right-click a stack to give it its own icon"),
+                Dropdown(new[] { L("3 icon", "Three icons"), L("1 icon mới nhất", "Newest icon only") }, s.StackOneIcon ? 1 : 0, i => AppSettings.Update(x => x.StackOneIcon = i == 1))));
             p.Children.Add(Setting("\uE8A9", L("Mở stack kiểu", "Open stacks as"), L("Bảng: một khung lưới cạnh stack, đóng như menu", "Panel: a grid beside the stack that closes like a menu"),
                 Dropdown(new[] { L("Xoè ra", "Spread"), L("Bảng", "Panel"), L("Tự động", "Auto") }, s.StackOpen, i => AppSettings.Update(x => x.StackOpen = i))));
             if (s.StackOpen == 2)
@@ -667,6 +676,32 @@ namespace DesktopStacks
                 row.Children.Add(dot);
             }
             var hex = new TextBox { Text = get(), Width = 80, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
+            // Any other colour: a panel to pick it by eye.
+            var more = new Border
+            {
+                Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 8, 0), ToolTip = L("Màu khác…", "More colours…"),
+                Background = ColorPanel.Rainbow(45),
+                BorderBrush = TextBrush, BorderThickness = new Thickness(colors.Contains(get(), StringComparer.OrdinalIgnoreCase) ? 0 : 2),
+                Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center,
+            };
+            more.MouseLeftButtonUp += (s, e) =>
+            {
+                var panel = new ColorPanel(get(), _light, v =>
+                {
+                    hex.Text = v; // else this box, losing the focus later, would put its old colour back
+                    _sliding = true; // no rebuild while the panel is open: it hangs on this row
+                    AppSettings.Update(x => set(x, v));
+                    _sliding = false;
+                });
+                var popup = new System.Windows.Controls.Primitives.Popup
+                {
+                    Child = panel, PlacementTarget = more, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+                    VerticalOffset = 6, StaysOpen = false, AllowsTransparency = true,
+                };
+                popup.Closed += (s2, e2) => { panel.Typed(); Build(); };
+                popup.IsOpen = true;
+            };
+            row.Children.Add(more);
             void Apply()
             {
                 string v = hex.Text.Trim();

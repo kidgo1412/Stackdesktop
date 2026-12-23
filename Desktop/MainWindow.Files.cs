@@ -68,7 +68,7 @@ namespace DesktopStacks
             foreach (var it in list) if (!_icons.ContainsKey(IconKey(it))) LoadInBackground(it, null);
         }
 
-        static string Look => $"{S.IconSize}|{S.FontSize}|{S.TextFont}|{S.TextRight}|{S.English}|{AppSettings.Badge()}";
+        static string Look => $"{S.IconSize}|{S.FontSize}|{S.TextFont}|{S.TextRight}|{S.English}|{AppSettings.Badge()}|{AppSettings.Icons()}";
         string _look = Look;
         string _shadow = $"{S.ShadowLevel}|{S.ShadowBlur}";
 
@@ -85,6 +85,7 @@ namespace DesktopStacks
             string look = Look;
             if (look == _look) { Layout(); UpdatePanel(); return; }
             _look = look;
+            _iconGen++;
             _finishRename?.Invoke(false);
             _canvas.Children.Clear();
             _nameCard = null; _nameTile = null;
@@ -95,6 +96,7 @@ namespace DesktopStacks
             Layout();
             UpdatePanel();
             RefreshBin(); // its icon in the new size
+            RestartRescan(); // drops the icons of the old size or colour, preloads the new ones
         }
 
         // Order of the items inside a stack, from the settings.

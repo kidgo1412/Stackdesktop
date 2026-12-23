@@ -83,6 +83,10 @@ namespace DesktopStacks
             _ => "", // document
         };
 
+        /// Images and videos: their thumbnail is a picture of the content.
+        public static bool HasPicture(string path) =>
+            Map.TryGetValue(Path.GetExtension(path).ToLowerInvariant(), out var k) && k is "Hình ảnh" or "Video" && !Directory.Exists(path);
+
         public static string Of(FileSystemInfo f) =>
             f is DirectoryInfo ? "Thư mục"
             : Map.TryGetValue(f.Extension.ToLowerInvariant(), out var k) ? k : "Khác";

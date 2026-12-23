@@ -18,16 +18,20 @@ namespace DesktopStacks
     {
         // ---- items ----
 
+        // A desktop stack's panel has the desktop's icon colour, shine and frame; taskbar stacks and bags keep the icons' own.
+        IconStyle Style => _group ? AppSettings.Icons() : default;
+
         // Thumbnails can be slow: draw the window first; a background thread fills the icons in, in screen order.
         // First pass asks only Windows' own thumbnail cache (instant when Explorer has drawn it before);
         // misses go to the back of the queue, so every cached icon shows before any slow one is drawn.
         void LoadIcon(Image img, string path, int px, string key)
         {
             int gen = _gen;
+            var style = Style;
             void Load(bool cacheOnly)
             {
                 if (_closing || gen != _gen) return; // view rebuilt (navigate, list/grid, sort): skip the old cells' icons
-                var src = Native.GetShellImage(path, px, cacheOnly);
+                var src = Native.GetShellImage(path, px, cacheOnly, style);
                 if (src == null) { if (cacheOnly) Native.OnIconThread(() => Load(false)); return; }
                 if (_iconCache.TryAdd(key, src))
                 {
@@ -65,9 +69,15 @@ namespace DesktopStacks
             var img = new Image { Width = size, Height = size };
             _imgs[path] = img;
             int px = (int)Math.Ceiling(size * Native.ScaleAt(_anchor)); // the target monitor's scale: no bigger than drawn
+            if (Style.Gloss != 0 || Style.Frame != 0) // thin lines need more pixels to come out clean
+            {
+                px = Math.Clamp(2 * px, 96, 256);
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            }
             // Thumbnails can be slow: draw the window first, fill the icons in after.
             string key;
             try { key = $"{path}|{px}|{File.GetLastWriteTimeUtc(path).Ticks}"; } catch (Exception) { key = path + "|" + px; }
+            key += "|" + Style;
             if (_iconCache.TryGetValue(key, out var hit)) img.Source = hit;
             else if (lazy) _pending.Add((img, path, px, key)); // grid / list: loaded when scrolled into view (LoadVisible)
             else LoadIcon(img, path, px, key);

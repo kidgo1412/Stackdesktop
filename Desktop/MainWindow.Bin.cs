@@ -50,6 +50,7 @@ namespace DesktopStacks
                 await System.Threading.Tasks.Task.Delay(300);
                 _binAgain = false;
                 _binIcon = Native.BinIcon(await System.Threading.Tasks.Task.Run(Shell.BinHasItems), IconPx);
+                _binIcon = AppSettings.Icons().Apply(_binIcon);
                 if (_tiles.TryGetValue(BinKey, out var t)) ((Image)t.IconHost.Children[0]).Source = _binIcon;
             }
             _binQuery = false;

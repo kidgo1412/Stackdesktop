@@ -4,6 +4,16 @@ Versions follow [Semantic Versioning](https://semver.org). Downloads are on the 
 
 Versions 0.1.0 to 0.5.0 were never released as downloads: they are reconstructed from the development notes so the history is easy to follow.
 
+## [Unreleased]
+
+### Added
+- A desktop stack can have its own icon: right-click the stack > Change icon (picture, .ico, .exe, .dll).
+- Closed stacks can show only their newest item instead of three icons.
+- Icon colour: all desktop icons in shades of one colour (Windows accent or your own); pictures and videos keep theirs.
+- Icon effect: liquid glass, gel or silk, with the original colours or with one colour.
+- Icon frame: every icon in the same rounded shape, white or black (slightly see-through) or in the icon's own colour.
+- Colour panel for any colour (icons, count badge, taskbar effect): the rainbow dot after the swatches.
+
 ## [1.0.7] - 2026-12-22
 
 ### Fixed

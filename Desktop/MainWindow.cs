@@ -16,6 +16,7 @@ namespace DesktopStacks
         public string Key, ParentKey, Path, Kind, StackSig, WarmSig;
         public bool IsBin; // the Recycle Bin tile; IsStack is also set, so it is never part of a file selection
         public bool IsStack, Removing, Expanded, Hovered;
+        public bool OneIcon; // a closed stack drawn as one full-size icon: its own icon, or its newest item
         public double X, Y;
         public int Col;
         public Grid IconHost;

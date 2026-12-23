@@ -100,7 +100,7 @@ namespace DesktopStacks
             if (msg == 0x001A /*WM_SETTINGCHANGE*/ && (long)w == 0x2F /*SPI_SETWORKAREA*/) Dispatcher.BeginInvoke(FitWorkArea); // taskbar moved or resized
             if (msg == 0x001A /*WM_SETTINGCHANGE*/ && (long)w == 0x14 /*SPI_SETDESKWALLPAPER*/ && S.TextAuto) Dispatcher.BeginInvoke(TintLabels);
             if (msg == WM_BINCHANGED) RefreshBin();
-            if (msg == 0x0320 /*WM_DWMCOLORIZATIONCOLORCHANGED*/ && S.BadgeAccent) Dispatcher.BeginInvoke(ApplySettings); // accent badge follows Windows
+            if (msg == 0x0320 /*WM_DWMCOLORIZATIONCOLORCHANGED*/ && (S.BadgeAccent || S.IconTint == 1)) Dispatcher.BeginInvoke(ApplySettings); // accent badge and icons follow Windows
             if (msg == 0x031D /*WM_CLIPBOARDUPDATE*/) Dispatcher.BeginInvoke(ReadCut); // clipboard may still be open by its writer
             if (msg == Native.WM_WINDOWPOSCHANGING)
             {

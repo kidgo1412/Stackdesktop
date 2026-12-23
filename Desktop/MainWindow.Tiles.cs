@@ -83,12 +83,7 @@ namespace DesktopStacks
                 t.Drop += (s, e) => OnDropOnFolder(t, e);
                 GrowOnDrag(t);
             }
-            var img = new Image
-            {
-                Width = IconSize, Height = IconSize, VerticalAlignment = VerticalAlignment.Bottom,
-                Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.5 }, // same as the stack icons
-            };
-            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality); // 96+ px source shrunk: bilinear looked soft
+            var img = IconImage();
             t.IconHost.Children.Add(img);
             LoadIcon(img, item);
             // A file new since the last scan: a small dot, shown once (consumed here) when its tile first appears
@@ -107,23 +102,38 @@ namespace DesktopStacks
             return t;
         }
 
+        static Image IconImage()
+        {
+            var img = new Image
+            {
+                Width = IconSize, Height = IconSize, VerticalAlignment = VerticalAlignment.Bottom,
+                Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.5 }, // same as the stack icons
+            };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality); // 96+ px source shrunk: bilinear looked soft
+            return img;
+        }
+
         Tile MakeStack(string key, string kind)
         {
             var t = NewTile(key, Kinds.Label(kind));
             t.IsStack = true;
             t.Kind = kind;
-            if (S.TextRight) t.Label.Margin = new Thickness(8, 8 + IconSize * 0.14, 0, 0); // stack icons are 0.86 x IconSize
             if (kind == "Thư mục") SpringOpen(t);
             return t;
         }
 
-        // A stack shows its first three items fanned out, plus a count badge.
+        // A stack shows its own icon, its newest item or its first three items fanned out, plus a count badge.
         void FillStack(Tile t, List<DItem> group)
         {
             // Rebuild only when what the stack shows changed, so its icons do not blink on every rescan.
-            string sig = t.Expanded + "|" + group.Count + "|" + string.Join("|", group.Take(3).Select(i => i.Path + i.Stamp));
+            long own = StackIcon.Stamp(t.Kind);
+            var shown = AppSettings.Current.StackOneIcon ? new List<DItem> { group.MaxBy(i => Math.Max(i.Stamp, i.Created)) } : group.Take(3).Reverse().ToList();
+            string sig = t.Expanded + "|" + group.Count + "|" + own + "|" + string.Join("|", shown.Select(i => i.Path + i.Stamp));
             if (sig == t.StackSig) return;
             t.StackSig = sig;
+            var ownIcon = own != 0 && !t.Expanded ? StackIcon.Load(t.Kind) : null;
+            t.OneIcon = !t.Expanded && (ownIcon != null || shown.Count == 1);
+            if (AppSettings.Current.TextRight) t.Label.Margin = new Thickness(8, 8 + (t.OneIcon ? 0 : IconSize * 0.14), 0, 0); // three icons are 0.86 x IconSize
             t.IconHost.Children.Clear();
             if (t.Expanded)
             {
@@ -150,10 +160,17 @@ namespace DesktopStacks
                 });
                 return;
             }
+            if (t.OneIcon)
+            {
+                var one = IconImage();
+                t.IconHost.Children.Add(one);
+                if (ownIcon != null) one.Source = ownIcon; else LoadIcon(one, shown[0]);
+                t.IconHost.Children.Add(CountBadge(group.Count));
+                return;
+            }
             // Small tilt only: a strong fan is tiring to look at.
             double[] angle = { -4, 3, 0 };
             double[] dx = { -4, 4, 0 };
-            var shown = group.Take(3).Reverse().ToList();
             int start = 3 - shown.Count;
             // The three icons, their tilt and the shadow are drawn once into one bitmap at the real pixel size,
             // so the screen shows it 1:1 (live rotation + shadow + scaling in software rendering looked broken up).
@@ -168,14 +185,28 @@ namespace DesktopStacks
                 if ((string)img.Tag != t.StackSig) return; // the stack changed meanwhile
                 double sc = VisualTreeHelper.GetDpi(this).DpiScaleX * 3; // 3x supersampling: tilted edges come out smooth
                 var dv = new DrawingVisual { Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.5 } };
+                Transform Place(double a, double x) => new TransformGroup { Children = { new RotateTransform(a, W / 2, H - 8), new TranslateTransform(x, 0) } };
+                bool seeThrough = AppSettings.Icons().SeeThrough;
                 using (var dc = dv.RenderOpen())
-                    foreach (var l in layers)
+                    for (int i = 0; i < layers.Count; i++)
                     {
+                        var l = layers[i];
                         if (!_icons.TryGetValue(IconKey(l.it, true), out var src) || src == null) continue;
-                        dc.PushTransform(new TransformGroup { Children = { new RotateTransform(l.a, W / 2, H - 8), new TranslateTransform(l.x, 0) } });
+                        // See-through frames: the part of an icon under the ones above it is left out, or it would show.
+                        Geometry clip = new RectangleGeometry(new Rect(-W, -H, 3 * W, 3 * H));
+                        if (seeThrough)
+                            foreach (var above in layers.Skip(i + 1))
+                            {
+                                var g = IconStyle.Outline(new Rect((W - S) / 2, H - 8 - S, S, S)).Clone();
+                                g.Transform = Place(above.a, above.x);
+                                clip = Geometry.Combine(clip, g, GeometryCombineMode.Exclude, null);
+                            }
+                        dc.PushClip(clip);
+                        dc.PushTransform(Place(l.a, l.x));
                         double ar = (double)((System.Windows.Media.Imaging.BitmapSource)src).PixelWidth / ((System.Windows.Media.Imaging.BitmapSource)src).PixelHeight;
                         double w = ar >= 1 ? S : S * ar, h = ar >= 1 ? S / ar : S; // thumbnails are not square: keep the shape
                         dc.DrawImage(src, new Rect((W - w) / 2, H - 8 - h, w, h));
+                        dc.Pop();
                         dc.Pop();
                     }
                 var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Round(W * sc), (int)Math.Round(H * sc), 96 * sc, 96 * sc, PixelFormats.Pbgra32);
@@ -186,22 +217,23 @@ namespace DesktopStacks
             foreach (var l in layers)
                 if (!_icons.ContainsKey(IconKey(l.it, true))) { missing++; LoadInBackground(l.it, null, true, () => { if (--missing == 0) Compose(); }); }
             if (missing == 0) Compose();
-            var badge = new Border
-            {
-                Background = new SolidColorBrush(AppSettings.Badge()),
-                CornerRadius = new CornerRadius(9),
-                MinWidth = 18, Height = 18,
-                Padding = new Thickness(5, 0, 5, 0),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top,
-                Child = new TextBlock
-                {
-                    Text = group.Count.ToString(), Foreground = Brushes.White, FontSize = 10, FontWeight = FontWeights.SemiBold,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                },
-            };
-            t.IconHost.Children.Add(badge);
+            t.IconHost.Children.Add(CountBadge(group.Count));
         }
+
+        static Border CountBadge(int count) => new()
+        {
+            Background = new SolidColorBrush(AppSettings.Badge()),
+            CornerRadius = new CornerRadius(9),
+            MinWidth = 18, Height = 18,
+            Padding = new Thickness(5, 0, 5, 0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Child = new TextBlock
+            {
+                Text = count.ToString(), Foreground = Brushes.White, FontSize = 10, FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
 
         // Pixels really shown on this screen; smaller sizes share one image.
         int IconPx => Math.Min(256, Math.Max(96, 2 * (int)Math.Round(IconSize * VisualTreeHelper.GetDpi(this).DpiScaleX))); // shell scales its 256 px icon down well; asking a size near the hand-drawn ones gave rough edges
@@ -209,12 +241,12 @@ namespace DesktopStacks
         // Stack icons: asked from the shell at 3x their size and composed at 3x (see FillStack).
         int StackPx => Math.Min(256, 3 * (int)Math.Round(Math.Round(IconSize * 0.86) * VisualTreeHelper.GetDpi(this).DpiScaleX)); // 3x: drawn at 3x, then shrunk (smooth edges)
 
-        string IconKey(DItem item, bool stack = false) => item.Path + "|" + item.Stamp + "|" + (stack ? "s" + StackPx : IconPx.ToString());
+        string IconKey(DItem item, bool stack = false) => item.Path + "|" + item.Stamp + "|" + (stack ? "s" + StackPx : IconPx.ToString()) + "|" + AppSettings.Icons();
 
         ImageSource IconOf(DItem item)
         {
             string key = IconKey(item);
-            if (!_icons.TryGetValue(key, out var src)) _icons[key] = src = Native.GetShellImage(item.Path, IconPx);
+            if (!_icons.TryGetValue(key, out var src)) _icons[key] = src = Native.GetShellImage(item.Path, IconPx, false, AppSettings.Icons());
             return src;
         }
 
@@ -224,17 +256,22 @@ namespace DesktopStacks
             LoadInBackground(item, img, stack);
         }
 
+        volatile int _iconGen; // one up at every change of the icons' look
+
         // Icons and thumbnails can take seconds: made on the icon thread, so the desktop stays clickable.
         void LoadInBackground(DItem item, Image img, bool stack = false, Action done = null)
         {
             string key = IconKey(item, stack), path = item.Path;
             int px = stack ? StackPx : IconPx;
+            var style = AppSettings.Icons();
+            int gen = _iconGen;
             Native.OnIconThread(() =>
             {
-                var src = Native.GetShellImage(path, px);
+                if (gen != _iconGen) return; // size or colour changed while waiting: the rebuilt tiles asked again
+                var src = Native.GetShellImage(path, px, false, style);
                 Dispatcher.BeginInvoke(() =>
                 {
-                    if (IconKey(item, stack) != key) return; // icon size changed meanwhile: a newer load follows
+                    if (IconKey(item, stack) != key) return; // icon size or colour changed meanwhile: a newer load follows
                     if (!_icons.TryGetValue(key, out var have)) _icons[key] = have = src;
                     if (img != null) img.Source = have;
                     done?.Invoke();

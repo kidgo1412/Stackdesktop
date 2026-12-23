@@ -210,7 +210,24 @@ namespace DesktopStacks
         }
 
         /// cacheOnly: only what Windows' thumbnail / icon cache already has (SIIGBF_INCACHEONLY), else null at once.
-        public static ImageSource GetShellImage(string path, int px, bool cacheOnly = false)
+        /// style: the icon is redrawn that way, except real thumbnails of images and videos.
+        public static ImageSource GetShellImage(string path, int px, bool cacheOnly = false, IconStyle style = default)
+        {
+            if (style.Plain) return ShellImage(path, px, cacheOnly ? 0x10 : 0);
+            if (Kinds.HasPicture(path))
+            {
+                var thumb = ShellImage(path, px, 0x8 /*SIIGBF_THUMBNAILONLY*/ | (cacheOnly ? 0x10 : 0));
+                if (thumb != null && style.Frame != 0)
+                {
+                    int more = IconStyle.PhotoPx(thumb, px);
+                    if (more > px) thumb = ShellImage(path, more, 0x8 | (cacheOnly ? 0x10 : 0)) ?? (cacheOnly ? null : thumb);
+                }
+                if (thumb != null || cacheOnly) return style.Photo(thumb); // not in the cache is not "has none": the full pass decides
+            }
+            return style.Apply(ShellImage(path, px, cacheOnly ? 0x10 : 0));
+        }
+
+        static ImageSource ShellImage(string path, int px, int extra)
         {
             try
             {
@@ -219,8 +236,7 @@ namespace DesktopStacks
                 // back half drawn, a blue block without the tab, mostly at larger sizes.
                 // Shortcuts too: a shortcut to a folder showed the same block.
                 string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
-                int flags = System.IO.Directory.Exists(path) || ext is ".lnk" or ".url" ? 0x4 : 0;
-                if (cacheOnly) flags |= 0x10;
+                int flags = extra | (System.IO.Directory.Exists(path) || ext is ".lnk" or ".url" ? 0x4 : 0);
                 try
                 {
                     if (factory.GetImage(new SIZE { cx = px, cy = px }, flags, out IntPtr hbm) != 0) return null;

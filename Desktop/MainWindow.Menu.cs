@@ -51,6 +51,15 @@ namespace DesktopStacks
                     new() { Glyph = S.GroupByDate ? "\uE73E" : "", Text = AppSettings.L("Ngày sửa", "Date modified"), Run = () => AppSettings.Update(x => x.GroupByDate = true) },
                 } },
             };
+            string kind = t.Kind;
+            items.Add(new() { Glyph = "\uE8B9", Text = AppSettings.L("Icon của stack", "Stack icon"), Sub = () => new List<MenuItemSpec>
+            {
+                new() { Glyph = S.StackOneIcon ? "" : "\uE73E", Text = AppSettings.L("3 icon", "Three icons"), Run = () => AppSettings.Update(x => x.StackOneIcon = false) },
+                new() { Glyph = S.StackOneIcon ? "\uE73E" : "", Text = AppSettings.L("1 icon mới nhất", "Newest icon only"), Run = () => AppSettings.Update(x => x.StackOneIcon = true) },
+            } });
+            items.Add(new() { Glyph = "\uE70F", Text = AppSettings.L("Đổi icon…", "Change icon…"), Run = () => { if (StackIcon.Pick(kind)) Layout(); } });
+            if (StackIcon.Stamp(kind) != 0)
+                items.Add(new() { Glyph = "\uE7A7", Text = AppSettings.L("Icon mặc định", "Default icon"), Run = () => { StackIcon.Clear(kind); Layout(); } });
             if (Bag.AddMenu(paths, null) is MenuItemSpec toBag) items.Insert(items.IndexOf(null), toBag); // the whole stack into a bag
             Win11Menu.Show(_canvas, p, row, items);
         }

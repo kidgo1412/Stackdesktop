@@ -32,6 +32,11 @@ namespace DesktopStacks
         public int StackOpen { get; set; } = 2; // desktop stacks: 0 spread (Mac), 1 panel, 2 auto (panel above PanelOver items)
         public int PanelOver { get; set; } = 12;
         public int SortBy { get; set; }         // order inside a stack: 0 name, 1 date modified, 2 date created, 3 size, 4 type
+        public bool StackOneIcon { get; set; }  // a closed desktop stack shows its newest item only, not three
+        public int IconTint { get; set; }       // desktop icons: 0 own colours, 1 one colour from Windows, 2 one colour of choice
+        public string IconTintColor { get; set; } = "#007AFF";
+        public int IconGloss { get; set; }      // desktop icons: 0 flat, 1 liquid glass, 2 gel, 3 silk
+        public int IconFrame { get; set; }      // desktop icons: 0 no frame, 1 white, 2 black, 3 in the icon's colour
         public bool SortDesc { get; set; }      // Z→A, newest / largest first
         public bool StackList { get; set; }     // taskbar stack popup: list (icon left, name beside it) instead of a grid
         public int StackSortBy { get; set; }    // taskbar stack popup order, same values as SortBy
@@ -64,10 +69,14 @@ namespace DesktopStacks
         }
 
         /// Colour of the stack count badge.
-        public static System.Windows.Media.Color Badge()
+        public static System.Windows.Media.Color Badge() => Current.BadgeAccent ? Accent() : Parse(Current.BadgeColor);
+
+        /// Colour, shine and frame of the desktop icons.
+        public static IconStyle Icons() => new(Current.IconTint switch { 1 => Accent(), 2 => Parse(Current.IconTintColor), _ => null }, Current.IconGloss, Current.IconFrame);
+
+        static System.Windows.Media.Color Parse(string color)
         {
-            if (Current.BadgeAccent) return Accent();
-            try { return (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(Current.BadgeColor); }
+            try { return (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(color); }
             catch (Exception) { return System.Windows.Media.Color.FromRgb(0, 122, 255); }
         }
 
