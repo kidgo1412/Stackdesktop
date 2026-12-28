@@ -213,11 +213,13 @@ pub fn stack(hwnd: HWND, k: usize, at: POINT) {
             option(l("Loại file", "Kind"), !s.group_by_date, |s| s.group_by_date = false),
             option(l("Ngày sửa", "Date modified"), s.group_by_date, |s| s.group_by_date = true),
         ]).glyph("\u{F168}"),
-        Entry::Sub(l("Icon của stack", "Stack icon").into(), vec![
+    ]);
+    if s.icon_frame == 0 {
+        v.push(Entry::Sub(l("Icon của stack", "Stack icon").into(), vec![
             option(l("3 icon", "Three icons"), !s.one_icon, |s| s.one_icon = false),
             option(l("1 icon mới nhất", "Newest icon only"), s.one_icon, |s| s.one_icon = true),
-        ]).glyph("\u{E8B9}"),
-    ]);
+        ]).glyph("\u{E8B9}"));
+    }
     desktop::take_focus(hwnd);
     ui::menu(hwnd, at, v);
 }

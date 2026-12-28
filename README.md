@@ -10,13 +10,13 @@ Built by Nguyen Duc with the help of [Claude](https://claude.ai) (Anthropic).
 
 ## Install
 
-1. Download `DesktopStacks-v2.0.0-win-x64.zip` from the [latest release](https://github.com/kidgo1412/Stackdesktop/releases/latest).
+1. Download `DesktopStacks-<version>-win-x64.zip` from the [latest release](https://github.com/kidgo1412/Stackdesktop/releases/latest).
 2. Exit the WPF version (1.x) if it is running: right-click its tray icon > Exit, and turn off its Start with Windows.
 3. Unzip into a folder that stays, for example `%LOCALAPPDATA%\Programs\DesktopStacks`, and run `stacks-rust.exe`.
 
 Windows 11, 64-bit. Nothing else to install. The programs are not signed, so SmartScreen may ask first.
 
-**Coming from 1.x:** settings, bags and taskbar stacks are kept. Not in this version: own icon per stack, icon colour, effects and frames, and the update notice. They remain in [1.1.0](https://github.com/kidgo1412/Stackdesktop/releases/tag/v1.1.0) ([source](https://github.com/kidgo1412/Stackdesktop/tree/v1.1.0)).
+**Coming from 1.x:** settings, bags and taskbar stacks are kept. Not in this version: own icon per stack, icon colour and effects, and the update notice. They remain in [1.1.0](https://github.com/kidgo1412/Stackdesktop/releases/tag/v1.1.0) ([source](https://github.com/kidgo1412/Stackdesktop/tree/v1.1.0)).
 
 ## Features
 
@@ -24,6 +24,7 @@ Windows 11, 64-bit. Nothing else to install. The programs are not signed, so Sma
 - Files group by kind or date. Click a stack to open it; a big one opens as a panel beside it.
 - Multi-select, drag and drop, rename (F2), cut / copy / paste, delete, arrow keys, Recycle Bin tile.
 - Pin files to the start of their stack.
+- Icon frame: every icon in the same rounded shape, white, black or in its own colour.
 - Windows 11 style menus, with 7-Zip and PowerRename if they are installed. Shift + right-click opens Explorer's own menu.
 - Space shows a quick look: pictures and PDF pages, other files as their icon. Open, copy, rotate, or drag the file out from there. Rotate saves the file.
 - Resting the mouse on a file shows its full name, time and size.

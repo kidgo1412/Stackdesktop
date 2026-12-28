@@ -298,7 +298,7 @@ pub fn menus(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
     let find = || unsafe { FindWindowW(ghost::CLASS, None) }.ok();
     let some: Vec<PathBuf> = ["c.txt", "box", "box2", "Báo cáo Đức 日本.txt"].iter().map(|n| dir.join(n)).collect();
     for n in [1, 4] {
-        let g = ghost::Ghost::new(&some[..n], n, 72.0, 1.5);
+        let g = ghost::Ghost::new(&some[..n], n, 72.0, 1.5, 0);
         pump(500);
         if let Some(h) = find() {
             shot(h, shots.join(format!("ghost{n}.bmp")))?;
@@ -311,7 +311,7 @@ pub fn menus(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
         pump(500);
         say("it is gone after the drop", find().is_none());
     }
-    let g = ghost::Ghost::new(&some, 4, 72.0, 1.5);
+    let g = ghost::Ghost::new(&some, 4, 72.0, 1.5, 0);
     pump(300);
     g.1.store(true, std::sync::atomic::Ordering::Relaxed);
     pump(150);
@@ -373,6 +373,27 @@ pub fn menus(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
 
 unsafe extern "system" fn shield(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     DefWindowProcW(hwnd, msg, w, l)
+}
+
+// ---- --frames ----
+
+/// The icons with each frame, and what stacks show.
+pub fn frames(shots: PathBuf) -> Result<()> {
+    use crate::settings;
+    pump(1000);
+    for f in [0, 1, 2, 3] {
+        settings::update(|s| (s.icon_frame, s.one_icon, s.align_left) = (f, false, false));
+        pump(1500);
+        let n: Vec<usize> = with(|a| Ok(a.stacks.iter().filter(|s| s.files.len() > 2).map(|s| s.shows.len() - 1).collect()));
+        say(&format!("frame {f}: icons on the stacks {n:?}"), !n.is_empty() && n.iter().all(|&n| n == if f == 0 { 3 } else { 1 }));
+        // The icons themselves (width, height, pixels): the desktop may be covered.
+        for (i, path) in with(|a| Ok(a.files.iter().map(|f| f.item.path.clone()).collect::<Vec<_>>())).iter().enumerate() {
+            if let Some(p) = unsafe { shell::framed_icon(path, 144, f) } {
+                let _ = std::fs::write(shots.join(format!("{f}_{i:02}.raw")), [&p.w.to_le_bytes()[..], &p.h.to_le_bytes(), &p.bits].concat());
+            }
+        }
+    }
+    Ok(())
 }
 
 // ---- --pins ----

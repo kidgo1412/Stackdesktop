@@ -240,6 +240,8 @@ impl Prefs {
                 v.push(card("\u{E8D2}", l("Vị trí chữ", "Text position"), "", vec![choice(&[l("Dưới icon", "Below the icon"), l("Bên phải icon", "Beside the icon")], s.text_right as usize, |s, i| s.text_right = i == 1)]));
                 v.push(card("\u{E740}", l("Cỡ icon", "Icon size"), l("Ctrl + lăn chuột trên desktop cũng đổi được", "Ctrl + scroll on the desktop changes it too"),
                     vec![choice(&small, nearest(&LEVELS, s.icon_size), |s, i| s.icon_size = LEVELS[i])]));
+                v.push(card("\u{E91B}", l("Khung icon", "Icon frame"), l("Mọi icon cùng một hình bo góc; trắng và đen hơi trong", "Every icon in the same rounded shape; white and black are slightly see-through"),
+                    vec![choice(&[l("Không", "None"), l("Trắng", "White"), l("Đen", "Black"), l("Màu", "Colour")], s.icon_frame as usize, |s, i| s.icon_frame = i as i32)]));
                 v.push(card("\u{E9E9}", l("Khoảng cách", "Spacing"), l("Khoảng trống thêm giữa các icon", "Extra room between the icons"), vec![slide(0, 48, 4, s.spacing, " px", |s, v| s.spacing = v)]));
                 v.push(head(l("Chữ và badge", "Text and badges")));
                 let font = s.text_font.clone();
@@ -261,7 +263,11 @@ impl Prefs {
                 v.push(head("Stacks"));
                 v.push(card("\u{F168}", l("Nhóm theo", "Group by"), "", vec![choice(&[l("Loại file", "Kind"), l("Ngày sửa", "Date modified")], s.group_by_date as usize, |s, i| s.group_by_date = i == 1)]));
                 v.push(card("\u{E8CB}", l("Sắp xếp theo", "Sort by"), "", sorted(s.sort_by, s.sort_desc, false, |s, by, down| (s.sort_by, s.sort_desc) = (by, down))));
-                v.push(card("\u{E8B9}", l("Icon của stack", "Stack icon"), "", vec![choice(&[l("3 icon", "Three icons"), l("1 icon mới nhất", "Newest icon only")], s.one_icon as usize, |s, i| s.one_icon = i == 1)]));
+                v.push(if s.icon_frame == 0 {
+                    card("\u{E8B9}", l("Icon của stack", "Stack icon"), "", vec![choice(&[l("3 icon", "Three icons"), l("1 icon mới nhất", "Newest icon only")], s.one_icon as usize, |s, i| s.one_icon = i == 1)])
+                } else {
+                    card("\u{E8B9}", l("Icon của stack", "Stack icon"), l("Có khung icon thì stack luôn hiện 1 icon cho gọn", "With an icon frame a stack always shows one icon"), vec![Ctl::Text(l("1 icon mới nhất", "Newest icon only").into())])
+                });
                 v.push(card("\u{E8A9}", l("Mở stack kiểu", "Open stacks as"), l("Bảng: một khung lưới cạnh stack, đóng như menu", "Panel: a grid beside the stack that closes like a menu"),
                     vec![choice(&[l("Xoè ra", "Spread"), l("Bảng", "Panel"), l("Tự động", "Auto")], s.stack_open as usize, |s, i| s.stack_open = i as i32)]));
                 if s.stack_open == 2 {

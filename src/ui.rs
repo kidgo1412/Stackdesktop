@@ -491,7 +491,7 @@ thread_local!(static CACHE: RefCell<HashMap<Key, Option<Rc<Pixels>>>> = RefCell:
 
 /// Icons of one popup, made on its own thread so slow pictures do not hold up the desktop's.
 pub struct Icons {
-    ask: Sender<(u64, PathBuf, i32)>,
+    ask: Sender<shell::IconAsk>,
     answers: Receiver<shell::Icon>,
     asked: HashMap<u64, Key>,
     waiting: HashSet<Key>,
@@ -511,7 +511,7 @@ impl Icons {
         }
         if self.waiting.insert(key.clone()) {
             self.next += 1;
-            let _ = self.ask.send((self.next, key.0.clone(), px));
+            let _ = self.ask.send((self.next, key.0.clone(), px, 0));
             self.asked.insert(self.next, key);
         }
         None

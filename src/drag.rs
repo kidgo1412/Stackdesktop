@@ -63,7 +63,7 @@ pub fn drag(hwnd: HWND, paths: &[PathBuf], home: bool, copy: bool, icon: f32, ne
             prefer(&data, DROPEFFECT_COPY | DROPEFFECT_LINK)?;
         }
         let dropped = Rc::new(Cell::new(false));
-        let ghost = Ghost::new(newest.as_ref().map_or(paths, std::slice::from_ref), paths.len(), icon, ui::scale(hwnd));
+        let ghost = Ghost::new(newest.as_ref().map_or(paths, std::slice::from_ref), paths.len(), icon, ui::scale(hwnd), if home { crate::settings::get().icon_frame } else { 0 });
         let source: IDropSource = Source { home, up: ghost.1.clone(), effect: Rc::new(Cell::new(DROPEFFECT_NONE)), dropped: dropped.clone() }.into();
         let mut effect = DROPEFFECT_NONE;
         DoDragDrop(&data, &source, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &mut effect).ok()?;

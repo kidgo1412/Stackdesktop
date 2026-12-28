@@ -360,19 +360,26 @@ pub struct Pixels {
 
 pub type Icon = (u64, Option<Pixels>);
 
-/// Makes icons on its own thread: send it (id, file, size), it answers on the channel and posts msg.
-pub fn icon_maker(hwnd: HWND, msg: u32) -> (Sender<(u64, PathBuf, i32)>, Receiver<Icon>) {
-    let (ask, asked) = channel::<(u64, PathBuf, i32)>();
+/// What to make: id, file, size, frame.
+pub type IconAsk = (u64, PathBuf, i32, i32);
+
+/// Makes icons on its own thread: send it an IconAsk, it answers on the channel and posts msg.
+pub fn icon_maker(hwnd: HWND, msg: u32) -> (Sender<IconAsk>, Receiver<Icon>) {
+    let (ask, asked) = channel::<IconAsk>();
     let (tx, rx) = channel();
     let hwnd = hwnd.0 as isize;
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        for (id, path, px) in asked {
-            let _ = tx.send((id, icon(&path, px)));
+        for (id, path, px, frame) in asked {
+            let _ = tx.send((id, framed_icon(&path, px, frame)));
             let _ = PostMessageW(Some(HWND(hwnd as _)), msg, WPARAM(0), LPARAM(0));
         }
     });
     (ask, rx)
+}
+
+pub unsafe fn framed_icon(path: &Path, px: i32, frame: i32) -> Option<Pixels> {
+    icon(path, px).map(|p| crate::frame::framed(p, frame, matches!(kind_of(path), 2 | 7)))
 }
 
 pub unsafe fn icon(path: &Path, px: i32) -> Option<Pixels> {

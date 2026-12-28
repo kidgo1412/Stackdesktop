@@ -26,14 +26,14 @@ pub struct Ghost(Sender<End>, pub Arc<AtomicBool>); // true: the button is up, i
 
 impl Ghost {
     /// top: whose icons it shows (3 at most), of count files. size: of an icon, in pixels.
-    pub fn new(top: &[PathBuf], count: usize, size: f32, k: f32) -> Ghost {
+    pub fn new(top: &[PathBuf], count: usize, size: f32, k: f32, frame: i32) -> Ghost {
         let (tx, rx) = channel();
         let up = Arc::new(AtomicBool::new(false));
         let let_go = up.clone();
-        let (top, count, badge) = (top.iter().take(3).cloned().collect::<Vec<_>>(), count, settings::get().badge());
+        let (top, count, badge) = (top.iter().take(if frame == 0 { 3 } else { 1 }).cloned().collect::<Vec<_>>(), count, settings::get().badge());
         std::thread::spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let icons: Vec<Pixels> = top.iter().filter_map(|p| shell::icon(p, size as i32)).collect();
+            let icons: Vec<Pixels> = top.iter().filter_map(|p| shell::framed_icon(p, size as i32, frame)).collect();
             let _ = follow(Picture { icons, count, badge, size, k }, rx, &let_go);
             ui::done();
             CoUninitialize();

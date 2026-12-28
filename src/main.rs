@@ -14,6 +14,7 @@ mod bag;
 mod check;
 mod desktop;
 mod drag;
+mod frame;
 mod gfx;
 mod links;
 mod ghost;
@@ -127,7 +128,7 @@ struct App {
     files: Vec<File>, // by name
     stacks: Vec<Stack>, // one per kind
     next_id: u64,
-    ask: Sender<(u64, PathBuf, i32)>,
+    ask: Sender<shell::IconAsk>,
     icons: Receiver<shell::Icon>,
     asked: HashSet<u64>,
     pixels: HashMap<u64, Option<Pixels>>, // only while tiles are being drawn
@@ -169,7 +170,7 @@ impl App {
 
     fn want_icon(&mut self, id: u64, path: PathBuf) {
         if !self.pixels.contains_key(&id) && self.asked.insert(id) {
-            let _ = self.ask.send((id, path, (self.look.icon * 2.0) as i32));
+            let _ = self.ask.send((id, path, (self.look.icon * 2.0) as i32, self.set.icon_frame));
         }
     }
 
@@ -229,7 +230,7 @@ impl App {
                 s.tile = Some(self.gfx.tile(&self.look, true)?);
             }
             let when = |i: usize| self.files[i].item.stamp.max(self.files[i].item.created);
-            let top: Vec<usize> = if self.set.one_icon { s.files.iter().copied().max_by_key(|&i| when(i)).into_iter().collect() } else { s.files.iter().take(3).copied().collect() };
+            let top: Vec<usize> = if self.set.newest_only() { s.files.iter().copied().max_by_key(|&i| when(i)).into_iter().collect() } else { s.files.iter().take(3).copied().collect() };
             s.shows = top.iter().map(|&i| (self.files[i].id, self.files[i].item.stamp)).collect();
             s.shows.push((0, s.files.len() as u64));
             if s.shows != s.drawn {
@@ -409,7 +410,7 @@ impl App {
     /// The options changed.
     fn apply(&mut self) -> Result<()> {
         let old = std::mem::replace(&mut self.set, settings::get());
-        let look = |s: &Settings| (s.icon_size, s.spacing, s.font_size, s.text_font.clone(), s.shadow_level, s.shadow_blur, s.badge(), s.text_right, s.one_icon, s.english, s.anim_ms);
+        let look = |s: &Settings| (s.icon_size, s.spacing, s.font_size, s.text_font.clone(), s.shadow_level, s.shadow_blur, s.badge(), s.text_right, s.one_icon, s.icon_frame, s.english, s.anim_ms);
         if look(&old) != look(&self.set) {
             return self.rebuild(self.look.scale);
         }
@@ -609,7 +610,7 @@ impl App {
     /// Size of the icons a tile shows, and their middle on the screen.
     fn icon_spot(&self, h: Hit) -> Option<(f32, POINT)> {
         let t = self.tile_of(h).filter(|t| t.shown)?;
-        let fan = matches!(h, Hit::Stack(k) if self.stacks[k].files.len() > 1 && !self.set.one_icon);
+        let fan = matches!(h, Hit::Stack(k) if self.stacks[k].files.len() > 1 && !self.set.newest_only());
         let size = if fan { (self.look.icon * 0.86).round() } else { self.look.icon };
         let mut p = POINT { x: (t.x.to + self.look.icon_at.0 + self.look.icon / 2.0) as i32, y: (t.y.to + self.look.icon_at.1 + self.look.icon - size / 2.0) as i32 };
         let _ = unsafe { ClientToScreen(self.hwnd, &mut p) };
@@ -1180,7 +1181,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
                         let (size, newest) = with(|a| {
                             (a.over, a.landed) = (None, None);
                             let newest = match a.from {
-                                Some(Hit::Stack(k)) if a.set.one_icon => a.stacks[k].files.iter().map(|&i| &a.files[i].item).max_by_key(|i| i.stamp).map(|i| i.path.clone()),
+                                Some(Hit::Stack(k)) if a.set.newest_only() => a.stacks[k].files.iter().map(|&i| &a.files[i].item).max_by_key(|i| i.stamp).map(|i| i.path.clone()),
                                 _ => None,
                             };
                             Ok((a.from.and_then(|h| a.icon_spot(h)).map_or(a.look.icon, |s| s.0), newest))
@@ -1442,6 +1443,7 @@ fn main() -> Result<()> {
         if let Some(target) = check_with {
             let dir = PathBuf::from(after("--dir").expect("--check needs --dir"));
             report("check", match after("--popups") {
+                _ if has("--frames") => check::frames(after("--frames").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--pins") => check::pins(hwnd, dir, after("--pins").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--quick") => check::quick(hwnd, dir, after("--quick").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--menus") => check::menus(hwnd, dir, after("--menus").map(PathBuf::from).unwrap_or_default()),

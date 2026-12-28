@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.0 - 2026-12-28
+- Icon frame, as in 1.1.0: every desktop icon in the same rounded shape, white, black or in the icon's own colour (Settings > Desktop). With a frame a stack shows only its newest icon.
+
 ## 2.0.0 - 2026-12-28
 - First release of the Rust version. It follows 1.1.0, the last WPF version; the numbers below are its test builds.
 - Runs on PCs without the Visual C++ runtime.

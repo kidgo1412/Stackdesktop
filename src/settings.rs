@@ -95,6 +95,7 @@ settings! {
     sort_by "SortBy": i32 = 0,
     sort_desc "SortDesc": bool = false,
     one_icon "StackOneIcon": bool = false,
+    icon_frame "IconFrame": i32 = 0,
     stack_list "StackList": bool = false,
     stack_sort_by "StackSortBy": i32 = 0,
     stack_sort_desc "StackSortDesc": bool = false,
@@ -126,8 +127,13 @@ impl Settings {
         self.shadow_level = self.shadow_level.clamp(0, 100);
         self.shadow_blur = self.shadow_blur.clamp(0, 8);
         self.stack_icon = self.stack_icon.clamp(24, 80);
+        self.icon_frame = self.icon_frame.clamp(0, 3);
         self.search_width = self.search_width.clamp(320, 900);
         self
+    }
+    /// A closed stack shows only its newest icon. Three framed ones on top of each other are a mess.
+    pub fn newest_only(&self) -> bool {
+        self.one_icon || self.icon_frame != 0
     }
     /// 0xRRGGBB of the count badge.
     pub fn badge(&self) -> u32 {
