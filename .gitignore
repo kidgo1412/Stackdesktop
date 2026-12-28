@@ -1,6 +1,5 @@
-bin/
-bin2/
-obj/
-publish/
-*.user
-.vs/
+target/
+*.log
+target-test/
+old/
+dist/
