@@ -691,7 +691,7 @@ impl Prefs {
             })?;
             if deep > 0.0 {
                 let long = (view.h * view.h / (view.h + deep)).max(24.0);
-                p.fill(r(w - 8.0, view.y + (view.h - long) * scroll / deep, 4.0, long), 2.0, if light { 0x66000000 } else { 0x77FFFFFF })?;
+                p.fill(r(w - 9.0, view.y + (view.h - long) * scroll / deep, 6.0, long), 3.0, if light { 0x55000000 } else { 0x66FFFFFF })?;
             }
             Ok(())
         })

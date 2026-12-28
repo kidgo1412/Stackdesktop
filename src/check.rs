@@ -396,6 +396,57 @@ pub fn frames(shots: PathBuf) -> Result<()> {
     Ok(())
 }
 
+// ---- --bars ----
+
+/// The scrollbars of the search and of a panel; "note" matches many files.
+pub fn bars(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
+    use crate::{panel, search, settings};
+    pump(1000);
+    settings::update(|s| (s.search_style, s.stack_open, s.search_top, s.stack_layout, s.stack_list) = (1, 2, true, 1, true));
+    let own = |h: HWND, name: &str| {
+        let mut r = RECT::default();
+        let _ = unsafe { GetWindowRect(h, &mut r) };
+        let _ = picture(r, Some(h), shots.join(format!("{name}.bmp")));
+        r
+    };
+    "note".encode_utf16().for_each(|c| send(hwnd, WM_CHAR, c as usize, 0, 0));
+    pump(700);
+    if let Some((h, n)) = search::state() {
+        let r = own(h, "bar_search");
+        let k = crate::ui::scale(h);
+        let (x, y) = (r.right - r.left - (8.0 * k) as i32, (80.0 * k) as i32);
+        send(h, WM_LBUTTONDOWN, 1, x, y);
+        send(h, WM_MOUSEMOVE, 1, x, y + (100.0 * k) as i32);
+        send(h, WM_LBUTTONUP, 0, x, y + (100.0 * k) as i32);
+        pump(300);
+        own(h, "bar_dragged");
+        let same = std::fs::read(shots.join("bar_search.bmp")).ok() == std::fs::read(shots.join("bar_dragged.bmp")).ok();
+        say(&format!("dragging the bar scrolls {n} matches and keeps the search open"), !same && search::state().is_some());
+    } else {
+        say("search opens", false);
+    }
+    search::close();
+    panel::open(&dir);
+    pump(900);
+    if let Some(s) = panel::state() {
+        own(s.0, "bar_panel");
+    }
+    panel::close_all();
+    crate::prefs::show(Some(5));
+    pump(600);
+    if let Some(h) = crate::prefs::window() {
+        own(h, "bar_settings");
+        let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    }
+    crate::quick::show(&dir.join("long.png"));
+    pump(900);
+    if let Some(s) = crate::quick::state() {
+        own(s.0, "bar_quick");
+    }
+    crate::quick::close();
+    Ok(())
+}
+
 // ---- --names ----
 
 /// The whole name of a selected file, beside and below its icon.

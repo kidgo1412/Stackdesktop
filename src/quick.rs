@@ -229,8 +229,8 @@ impl Quick {
                 n.pic.as_ref().map_or(Ok(()), |x| p.image(x, r((w - pw) / 2.0, y, pw, ph), 1.0))
             })?;
             if deep > 0.0 {
-                let long = view * view / ph;
-                p.fill(r(w - 7.0, HEAD + (view - long) * scroll / deep, 4.0, long), 2.0, dim & 0x00FFFFFF | 0x90000000)?;
+                let long = (view * view / ph).max(24.0);
+                p.fill(r(w - 9.0, HEAD + (view - long) * scroll / deep, 6.0, long), 3.0, if ui::apps_light() { 0x55000000 } else { 0x66FFFFFF })?;
             }
             Ok(())
         })

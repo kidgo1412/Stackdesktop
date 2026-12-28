@@ -76,7 +76,8 @@ struct Search {
     scroll: f32,
     hover: Option<Zone>,
     pressed: Option<(usize, f32, f32)>,
-    hold: bool, // a menu or drag is running
+    hold: bool,
+    grab: Option<(f32, f32)>, // the scrollbar is held: mouse and scroll at the start // a menu or drag is running
 }
 
 thread_local!(static OPEN: RefCell<Option<Search>> = const { RefCell::new(None) });
@@ -129,7 +130,7 @@ fn start() -> Result<()> {
     let search = Search {
         hwnd, surface: Surface::new(hwnd)?, icons: Icons::new(hwnd), list: s.stack_open != 0 || s.search_style == 1,
         text: String::new(), info: String::new(), terms: vec![], recent: false, items: vec![], sel: BTreeSet::new(), at: 0, anchor: 0, tab: None,
-        scroll: 0.0, hover: None, pressed: None, hold: false,
+        scroll: 0.0, hover: None, pressed: None, hold: false, grab: None,
     };
     OPEN.with(|o| *o.borrow_mut() = Some(search));
     if s.search_in_folders {
@@ -342,7 +343,7 @@ impl Search {
         let _ = unsafe { GetWindowRect(HWND(with(|a| Ok(a.hwnd.0 as isize)) as _), &mut b) };
         let fits = (((b.bottom - b.top) as f32 / ui::scale(self.hwnd) - BOX - 44.0) / ROW).floor();
         let rows = (settings::get().search_rows as f32).min(fits).max(3.0).min(self.items.len() as f32);
-        r(6.0, if settings::get().search_top { BOX + 6.0 } else { 6.0 }, self.width() - 12.0, rows * ROW)
+        r(6.0, if settings::get().search_top { BOX + 6.0 } else { 6.0 }, self.width() - if rows < self.items.len() as f32 { 20.0 } else { 12.0 }, rows * ROW)
     }
 
     fn deepest(&self) -> f32 {
@@ -409,8 +410,8 @@ impl Search {
                 (i, self.row_at(i), self.icons.get(&item.path, item.stamp, (28.0 * k).ceil() as i32), item.name.clone(), note, bold, if i == lit { self.acts(i) } else { vec![] })
             })
             .collect();
-        let deep = self.deepest();
-        let (scroll, text, info, sel, over) = (self.scroll, self.text.clone(), self.info.clone(), self.sel.clone(), self.hover);
+        let thumb = self.thumb();
+        let (text, info, sel, over) = (self.text.clone(), self.info.clone(), self.sel.clone(), self.hover);
         let (w, h) = (self.width(), BOX + view.h + if self.shows_list() { 12.0 } else { 0.0 });
         self.surface.paint(w, h, |p| {
             p.glyph("\u{E721}", r(head.x + 14.0, head.y, 18.0, head.h), 15.0, 0xFF000000 | accent)?;
@@ -443,12 +444,19 @@ impl Search {
                 }
                 Ok(())
             })?;
-            if deep > 0.0 && over.is_some() {
-                let all = view.h + deep;
-                let long = (view.h * view.h / all).max(24.0);
-                p.fill(r(w - 7.0, view.y + (view.h - long) * scroll / deep, 4.0, long), 2.0, if light { 0x66000000 } else { 0x77FFFFFF })?;
+            if let Some(t) = thumb {
+                p.fill(t, 3.0, if light { 0x55000000 } else { 0x66FFFFFF })?;
             }
             Ok(())
+        })
+    }
+
+    /// The scrollbar, as in the panels.
+    fn thumb(&self) -> Option<R> {
+        let (v, deep) = (self.view(), self.deepest());
+        (deep > 0.0).then(|| {
+            let h = (v.h * v.h / (v.h + deep)).max(24.0);
+            r(v.x + v.w + 3.0, v.y + (v.h - h) * self.scroll / deep, 6.0, h)
         })
     }
 
@@ -550,6 +558,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_LBUTTONDOWN => {
             on(|s| {
+                s.grab = s.thumb().filter(|t| t.inset(-4.0, 0.0).has((x, y))).map(|_| (y, s.scroll));
                 if let Some(Zone::Row(i) | Zone::Act(i, _)) = s.zone(x, y) {
                     s.pressed = Some((i, x, y));
                 }
@@ -559,10 +568,23 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_LBUTTONUP => {
             let _ = ReleaseCapture();
-            click(x, y);
+            if !on(|s| Ok(s.grab.take().is_some())) {
+                click(x, y);
+            }
         }
         WM_RBUTTONUP => right_click(x, y),
         WM_MOUSEMOVE => {
+            let scrolled = on(|s| {
+                let (Some((from, scroll)), Some(t)) = (s.grab.filter(|_| w.0 & 1 != 0), s.thumb()) else { return Ok(false) };
+                let (v, deep) = (s.view(), s.deepest());
+                s.scroll = (scroll + (y - from) * deep / (v.h - t.h)).clamp(0.0, deep);
+                s.keep_open();
+                s.paint()?;
+                Ok(true)
+            });
+            if scrolled {
+                return LRESULT(0);
+            }
             let far = GetSystemMetrics(SM_CXDRAG) as f32;
             let pulled = on(|s| Ok(s.pressed.filter(|p| w.0 & 1 != 0 && ((x - p.1).abs() * k >= far || (y - p.2).abs() * k >= far))));
             if let Some((i, ..)) = pulled {

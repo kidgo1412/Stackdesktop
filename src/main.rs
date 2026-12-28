@@ -1493,6 +1493,7 @@ fn main() -> Result<()> {
             let dir = PathBuf::from(after("--dir").expect("--check needs --dir"));
             report("check", match after("--popups") {
                 _ if has("--frames") => check::frames(after("--frames").map(PathBuf::from).unwrap_or_default()),
+                _ if has("--bars") => check::bars(hwnd, dir, after("--bars").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--names") => check::names(hwnd, after("--names").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--pins") => check::pins(hwnd, dir, after("--pins").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--quick") => check::quick(hwnd, dir, after("--quick").map(PathBuf::from).unwrap_or_default()),
