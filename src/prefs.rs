@@ -64,6 +64,7 @@ struct Prefs {
     scroll: f32,
     hover: Option<(usize, usize)>, // row, control; row NAV_ROW: a page
     pressed: Option<(usize, usize)>,
+    grab: Option<(f32, f32)>, // the scrollbar is held: mouse and scroll at the start
 }
 const NAV_ROW: usize = usize::MAX;
 
@@ -131,7 +132,7 @@ fn start() -> Result<()> {
         }
         SetWindowPos(hwnd, None, (work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2, w, h, SWP_NOZORDER | SWP_NOACTIVATE)?;
     }
-    let p = Prefs { hwnd, surface: Surface::new(hwnd)?, page: 0, rows: vec![], autostart: autostart(), scroll: 0.0, hover: None, pressed: None };
+    let p = Prefs { hwnd, surface: Surface::new(hwnd)?, page: 0, rows: vec![], autostart: autostart(), scroll: 0.0, hover: None, pressed: None, grab: None };
     OPEN.with(|o| *o.borrow_mut() = Some(p));
     Ok(())
 }
@@ -608,6 +609,14 @@ impl Prefs {
         (end + 24.0 - TOP - self.view().h).max(0.0)
     }
 
+    fn thumb(&self) -> Option<R> {
+        let (v, deep) = (self.view(), self.deepest());
+        (deep > 0.0).then(|| {
+            let h = (v.h * v.h / (v.h + deep)).max(24.0);
+            r(v.x + v.w - 9.0, v.y + (v.h - h) * self.scroll / deep, 6.0, h)
+        })
+    }
+
     fn zone(&self, x: f32, y: f32) -> Option<(usize, usize)> {
         if x < NAV {
             return (0..6).find(|&i| nav(i).has((x, y))).map(|i| (NAV_ROW, i));
@@ -637,8 +646,8 @@ impl Prefs {
         let accent = ui::accent();
         let (ink, card, edge, hover) = if light { (0xFF1A1A1Au32, 0xB3FFFFFF, 0x0F000000, 0x0A000000) } else { (0xFFFFFFFFu32, 0x0DFFFFFF, 0x19000000, 0x0FFFFFFF) };
         let dim = ink & 0xFFFFFF | 0x9A000000;
-        let (view, places, deep) = (self.view(), self.places(), self.deepest());
-        let (rows, over, page, scroll) = (&self.rows, self.hover, self.page, self.scroll);
+        let (view, places, thumb) = (self.view(), self.places(), self.thumb());
+        let (rows, over, page) = (&self.rows, self.hover, self.page);
         self.surface.paint(w, h, |p| {
             for (i, (glyph, name)) in pages().iter().enumerate() {
                 let b = nav(i);
@@ -689,9 +698,8 @@ impl Prefs {
                 }
                 Ok(())
             })?;
-            if deep > 0.0 {
-                let long = (view.h * view.h / (view.h + deep)).max(24.0);
-                p.fill(r(w - 9.0, view.y + (view.h - long) * scroll / deep, 6.0, long), 3.0, if light { 0x55000000 } else { 0x66FFFFFF })?;
+            if let Some(t) = thumb {
+                p.fill(t, 3.0, if light { 0x55000000 } else { 0x66FFFFFF })?;
             }
             Ok(())
         })
@@ -818,15 +826,30 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             refresh();
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            on(|p| Ok(p.pressed = p.zone(x, y)));
+            on(|p| {
+                p.grab = p.thumb().filter(|t| t.inset(-4.0, 0.0).has((x, y))).map(|_| (y, p.scroll));
+                p.pressed = p.zone(x, y).filter(|_| p.grab.is_none());
+                Ok(())
+            });
             SetCapture(hwnd);
             slide_to(x);
         }
         WM_LBUTTONUP => {
             let _ = ReleaseCapture();
+            on(|p| Ok(p.grab = None));
             click(x, y);
         }
         WM_MOUSEMOVE => {
+            let scrolled = on(|p| {
+                let (Some((from, scroll)), Some(t)) = (p.grab.filter(|_| w.0 & 1 != 0), p.thumb()) else { return Ok(false) };
+                let (v, deep) = (p.view(), p.deepest());
+                p.scroll = (scroll + (y - from) * deep / (v.h - t.h)).clamp(0.0, deep);
+                p.paint()?;
+                Ok(true)
+            });
+            if scrolled {
+                return LRESULT(0);
+            }
             if w.0 & 1 != 0 {
                 slide_to(x);
             }

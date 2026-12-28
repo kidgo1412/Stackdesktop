@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.2.2 - 2026-12-28
+- The scrollbar of Settings and of the quick look can be dragged.
+
 ## 2.2.1 - 2026-12-28
 - The scrollbar of the search panel looks and works like that of the other panels: always shown, beside the rows, can be dragged.
 - Settings and the quick look have the same scrollbar.

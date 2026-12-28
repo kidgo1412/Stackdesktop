@@ -409,6 +409,21 @@ pub fn bars(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
         let _ = picture(r, Some(h), shots.join(format!("{name}.bmp")));
         r
     };
+    // Pulls the bar at y (units) down by 100.
+    let pull = |h: HWND, name: &str, y: f32| {
+        own(h, name);
+        let mut r = RECT::default();
+        let _ = unsafe { GetClientRect(h, &mut r) };
+        let k = crate::ui::scale(h);
+        let (x, y, by) = (r.right - (6.0 * k) as i32, (y * k) as i32, (100.0 * k) as i32);
+        send(h, WM_LBUTTONDOWN, 1, x, y);
+        send(h, WM_MOUSEMOVE, 1, x, y + by);
+        send(h, WM_LBUTTONUP, 0, x, y + by);
+        pump(300);
+        own(h, &format!("{name}_dragged"));
+        let read = |n: String| std::fs::read(shots.join(n)).ok();
+        read(format!("{name}.bmp")) != read(format!("{name}_dragged.bmp"))
+    };
     "note".encode_utf16().for_each(|c| send(hwnd, WM_CHAR, c as usize, 0, 0));
     pump(700);
     if let Some((h, n)) = search::state() {
@@ -435,13 +450,20 @@ pub fn bars(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
     crate::prefs::show(Some(5));
     pump(600);
     if let Some(h) = crate::prefs::window() {
-        own(h, "bar_settings");
+        say("the bar of Settings can be dragged", pull(h, "bar_settings", 110.0));
         let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
     }
+    pump(500); // the focus goes to another program, which closes a quick look
     crate::quick::show(&dir.join("long.png"));
-    pump(900);
+    for _ in 0..20 {
+        pump(200);
+        if crate::quick::state().is_some() {
+            break;
+        }
+    }
+    say("the quick look opens", crate::quick::state().is_some());
     if let Some(s) = crate::quick::state() {
-        own(s.0, "bar_quick");
+        say("the bar of the quick look can be dragged", pull(s.0, "bar_quick", 70.0) && crate::quick::is_open());
     }
     crate::quick::close();
     Ok(())

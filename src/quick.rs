@@ -56,6 +56,7 @@ struct Quick {
     wheel: i32,
     hover: Option<Btn>,
     down: Option<(f32, f32)>, // pressed here, not on a button
+    grab: Option<(f32, f32)>, // the scrollbar is held: mouse and scroll at the start
 }
 
 thread_local!(static OPEN: RefCell<Option<Quick>> = const { RefCell::new(None) });
@@ -100,7 +101,7 @@ pub fn show(path: &Path) {
             let (tx, answers) = channel();
             let h = hwnd.0 as isize;
             std::thread::spawn(move || work(h, asked, tx));
-            let q = Quick { hwnd, surface: Surface::new(hwnd)?, item: Item::of(path.into()), ask, answers, id: 0, now: None, page: 0, scroll: 0.0, size: (0.0, 0.0), wheel: 0, hover: None, down: None };
+            let q = Quick { hwnd, surface: Surface::new(hwnd)?, item: Item::of(path.into()), ask, answers, id: 0, now: None, page: 0, scroll: 0.0, size: (0.0, 0.0), wheel: 0, hover: None, down: None, grab: None };
             OPEN.with(|o| *o.borrow_mut() = Some(q));
         }
         Ok(())
@@ -165,6 +166,14 @@ impl Quick {
         Some(self.pic().1 - self.view()).filter(|d| *d > 2.0).unwrap_or(0.0)
     }
 
+    fn thumb(&self) -> Option<R> {
+        let (v, deep) = (self.view(), self.deepest());
+        (deep > 0.0).then(|| {
+            let h = (v * v / self.pic().1).max(24.0);
+            r(self.size.0 - 9.0, HEAD + (v - h) * self.scroll / deep, 6.0, h)
+        })
+    }
+
     fn take(&mut self) -> Result<()> {
         let mut new = None;
         while let Ok(a) = self.answers.try_recv() {
@@ -214,7 +223,7 @@ impl Quick {
             info = b.2.into();
         }
         let text = w - 34.0 - 36.0 * buttons.len() as f32;
-        let (deep, scroll) = (self.deepest(), self.scroll);
+        let (deep, scroll, thumb) = (self.deepest(), self.scroll, self.thumb());
         self.surface.paint(w, h, |p| {
             p.line(&self.item.name, r(16.0, 7.0, text, 18.0), 13.0, true, At::Left, ink, &[])?;
             p.line(&info, r(16.0, 25.0, text, 16.0), 11.5, false, At::Left, dim, &[])?;
@@ -228,9 +237,8 @@ impl Quick {
                 let y = HEAD + if deep > 0.0 { -scroll } else { (view - ph) / 2.0 };
                 n.pic.as_ref().map_or(Ok(()), |x| p.image(x, r((w - pw) / 2.0, y, pw, ph), 1.0))
             })?;
-            if deep > 0.0 {
-                let long = (view * view / ph).max(24.0);
-                p.fill(r(w - 9.0, HEAD + (view - long) * scroll / deep, 6.0, long), 3.0, if ui::apps_light() { 0x55000000 } else { 0x66FFFFFF })?;
+            if let Some(t) = thumb {
+                p.fill(t, 3.0, if ui::apps_light() { 0x55000000 } else { 0x66FFFFFF })?;
             }
             Ok(())
         })
@@ -272,12 +280,20 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_LBUTTONDOWN => {
             SetCapture(hwnd);
-            on(|q| Ok(q.down = q.at(spot(hwnd, l)).is_none().then(|| spot(hwnd, l))));
+            let p = spot(hwnd, l);
+            on(|q| {
+                q.grab = q.thumb().filter(|t| t.inset(-4.0, 0.0).has(p)).map(|_| (p.1, q.scroll));
+                q.down = (q.grab.is_none() && q.at(p).is_none()).then_some(p);
+                Ok(())
+            });
         }
         WM_LBUTTONUP => {
             let _ = ReleaseCapture();
             let b = on(|q| {
                 q.down = None;
+                if q.grab.take().is_some() {
+                    return Ok(None);
+                }
                 Ok(q.at(spot(hwnd, l)))
             });
             if let Some(b) = b {
@@ -286,6 +302,16 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_MOUSEMOVE => {
             let (p, k) = (spot(hwnd, l), ui::scale(hwnd));
+            let scrolled = on(|q| {
+                let (Some((from, scroll)), Some(t)) = (q.grab.filter(|_| w.0 & 1 != 0), q.thumb()) else { return Ok(false) };
+                let deep = q.deepest();
+                q.scroll = (scroll + (p.1 - from) * deep / (q.view() - t.h)).clamp(0.0, deep);
+                q.paint()?;
+                Ok(true)
+            });
+            if scrolled {
+                return LRESULT(0);
+            }
             let far = GetSystemMetrics(SM_CXDRAG) as f32;
             let out = on(|q| {
                 let out = q.down.is_some_and(|d| (p.0 - d.0).abs() * k >= far || (p.1 - d.1).abs() * k >= far);
