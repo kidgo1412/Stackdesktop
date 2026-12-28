@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0 - 2026-12-28
+- First release of the Rust version. It follows 1.1.0, the last WPF version; the numbers below are its test builds.
+- Runs on PCs without the Visual C++ runtime.
+
 ## 0.7.0 - 2026-12-28
 - Quick look: buttons to open, copy and (pictures) rotate the file.
 - Files can be dragged out of the quick look, as a copy.

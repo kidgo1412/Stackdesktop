@@ -1,0 +1,3 @@
+# The C runtime goes into the programs: nothing else to install on other PCs.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -4,9 +4,19 @@
 
 This is the Rust version: Direct2D and DirectComposition, no runtime to install, about 45 MB of memory instead of several hundred. English and Tiếng Việt.
 
-> **Download:** there is no packaged release of the Rust version yet; build it as below. The [releases](https://github.com/kidgo1412/Stackdesktop/releases) up to 1.1.0 are the earlier WPF (.NET 8) version. Its source is at the tag [v1.1.0](https://github.com/kidgo1412/Stackdesktop/tree/v1.1.0).
+[![Download](https://img.shields.io/badge/download-latest%20release-blue?style=for-the-badge)](https://github.com/kidgo1412/Stackdesktop/releases/latest)
 
 Built by Nguyen Duc with the help of [Claude](https://claude.ai) (Anthropic).
+
+## Install
+
+1. Download `DesktopStacks-v2.0.0-win-x64.zip` from the [latest release](https://github.com/kidgo1412/Stackdesktop/releases/latest).
+2. Exit the WPF version (1.x) if it is running: right-click its tray icon > Exit, and turn off its Start with Windows.
+3. Unzip into a folder that stays, for example `%LOCALAPPDATA%\Programs\DesktopStacks`, and run `stacks-rust.exe`.
+
+Windows 11, 64-bit. Nothing else to install. The programs are not signed, so SmartScreen may ask first.
+
+**Coming from 1.x:** settings, bags and taskbar stacks are kept. Not in this version: own icon per stack, icon colour, effects and frames, and the update notice. They remain in [1.1.0](https://github.com/kidgo1412/Stackdesktop/releases/tag/v1.1.0) ([source](https://github.com/kidgo1412/Stackdesktop/tree/v1.1.0)).
 
 ## Features
 
@@ -27,7 +37,7 @@ Built by Nguyen Duc with the help of [Claude](https://claude.ai) (Anthropic).
 
 Settings > About lists everything with the version history. See also the [changelog](CHANGELOG.md).
 
-## Build and install
+## Build
 
 Needs Rust (MSVC) and the Windows SDK.
 
