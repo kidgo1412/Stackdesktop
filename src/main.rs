@@ -122,6 +122,7 @@ struct App {
     max_scroll: usize,
     cols: usize, // that fit on the screen
     arrows: [Option<ui::R>; 2],
+    full: Option<(u64, String, ui::R, ui::R)>, // the selected file shows its whole name: at, with its highlight
     known: Option<HashSet<PathBuf>>, // files at the last look
     paused: bool,
     dirs: Vec<PathBuf>,
@@ -355,8 +356,8 @@ impl App {
                 CombineRgn(Some(all), Some(all), Some(one), RGN_OR);
                 let _ = DeleteObject(one.into());
             }
-            for a in self.arrows.iter().flatten() {
-                let one = CreateRectRgn(a.x as i32, a.y as i32, (a.x + a.w) as i32, (a.y + a.h) as i32);
+            for a in self.arrows.iter().flatten().chain(self.full.as_ref().map(|f| &f.3)) {
+                let one = CreateRectRgn(a.x as i32, a.y as i32, (a.x + a.w).ceil() as i32, (a.y + a.h).ceil() as i32);
                 CombineRgn(Some(all), Some(all), Some(one), RGN_OR);
                 let _ = DeleteObject(one.into());
             }
@@ -450,6 +451,9 @@ impl App {
         if let Some(i) = self.arrows.iter().position(|a| a.is_some_and(|a| a.has((x, y)))) {
             return Some(Hit::Arrow(i));
         }
+        if let Some((id, ..)) = self.full.as_ref().filter(|f| f.3.has((x, y))) {
+            return Some(Hit::File(*id));
+        }
         let at = |t: &Tile| t.shown && x >= t.x.to && x < t.x.to + self.look.tile_w && y >= t.y.to && y < t.y.to + self.look.tile_h;
         if let Some(k) = self.stacks.iter().position(|s| s.tile.as_ref().is_some_and(at)) {
             return Some(Hit::Stack(k));
@@ -462,21 +466,64 @@ impl App {
 
     /// Highlights what is selected, under the mouse or about to take a drop; fades what is cut or being dragged.
     fn paint(&mut self) -> Result<()> {
+        self.show_full()?;
+        let full = self.full.as_ref().map(|f| (f.0, f.3));
+        // What lies under a long name goes meanwhile, or neither could be read.
+        let under = |t: &Tile| full.is_some_and(|(_, a)| t.x.to < a.x + a.w && t.x.to + self.look.tile_w > a.x && t.y.to < a.y + a.h && t.y.to + self.look.tile_h > a.y);
+        let dim = |t: &Tile, faded: bool| if under(t) { 0.0 } else if faded { 0.45 } else { 1.0 };
         let look = |h: Hit, selected: bool| {
             if selected || self.drop_on == Some(h) { Mark::Selected } else if self.hover == Some(h) { Mark::Hover } else { Mark::None }
         };
         let cursor = |h: Hit| self.selected.is_empty() && self.cursor == Some(h);
         for f in &mut self.files {
-            self.gfx.mark(&mut f.tile, look(Hit::File(f.id), self.selected.contains(&f.id)))?;
-            self.gfx.dim(&mut f.tile, self.dragged.contains(&f.id) || self.cut.contains(&f.item.path))?;
+            let grown = full.is_some_and(|n| n.0 == f.id); // has its own highlight
+            self.gfx.mark(&mut f.tile, if grown { Mark::None } else { look(Hit::File(f.id), self.selected.contains(&f.id)) })?;
+            let faded = self.dragged.contains(&f.id) || self.cut.contains(&f.item.path);
+            let to = if grown { if faded { 0.45 } else { 1.0 } } else { dim(&f.tile, faded) };
+            self.gfx.dim(&mut f.tile, to)?;
         }
         for (k, s) in self.stacks.iter_mut().enumerate() {
             if let Some(t) = &mut s.tile {
                 self.gfx.mark(t, look(Hit::Stack(k), cursor(Hit::Stack(k))))?;
+                let to = dim(t, false);
+                self.gfx.dim(t, to)?;
             }
         }
         self.gfx.mark(&mut self.bin, look(Hit::Bin, cursor(Hit::Bin)))?;
+        let to = dim(&self.bin, false);
+        self.gfx.dim(&mut self.bin, to)?;
         self.gfx.commit()
+    }
+
+    /// One file is selected and its name was cut: its highlight grows to hold all of it.
+    fn show_full(&mut self) -> Result<()> {
+        let one = self.files.iter().find(|f| self.selected.len() == 1 && self.selected.contains(&f.id) && f.tile.shown && self.dragged.is_empty() && !rename::is_open());
+        let l = &self.look;
+        let full = match one {
+            Some(f) => {
+                let (x, y) = (f.tile.x.to, f.tile.y.to);
+                self.gfx.full_name(l, &f.item.name, (x, y), self.size)?.map(|r| {
+                    let (left, pad) = (x.min(r.x - 4.0 * l.scale), 8.0 * l.scale);
+                    let all = ui::r(left, y, (r.x + r.w + pad).max(x + l.tile_w) - left, (r.y + r.h + pad).max(y + l.tile_h) - y);
+                    (f.id, f.item.name.clone(), r, all)
+                })
+            }
+            None => None,
+        };
+        if full != self.full {
+            let old = self.full.as_ref().map(|f| f.0);
+            for f in self.files.iter_mut().filter(|f| Some(f.id) == old && full.as_ref().map(|n| n.0) != old) {
+                self.gfx.show_full(&self.look, &mut f.tile, None)?;
+            }
+            if let Some((id, name, text, all)) = &full {
+                if let Some(f) = self.files.iter_mut().find(|f| f.id == *id) {
+                    self.gfx.show_full(&self.look, &mut f.tile, Some((name, *text, *all)))?;
+                }
+            }
+            self.full = full;
+            self.whole_window(true);
+        }
+        Ok(())
     }
 
     /// Shown files in the order they stand on the screen.
@@ -865,7 +912,9 @@ fn rename_file(hwnd: HWND) {
         if let Some(to) = to {
             with(|a| Ok(a.renamed = Some((from, to))));
         }
+        with(|a| a.paint());
     });
+    with(|a| a.paint());
 }
 
 // ---- drops on our tiles (see drag.rs) ----
@@ -1384,7 +1433,7 @@ fn main() -> Result<()> {
             gfx,
             look, size, dirs,
             set: settings::get(),
-            scroll: 0, max_scroll: 0, cols: 1, arrows: [None; 2], known: None, paused: false,
+            scroll: 0, max_scroll: 0, cols: 1, arrows: [None; 2], full: None, known: None, paused: false,
             files: vec![],
             stacks: KINDS.iter().map(|_| Stack::default()).collect(),
             next_id: 0,
@@ -1444,6 +1493,7 @@ fn main() -> Result<()> {
             let dir = PathBuf::from(after("--dir").expect("--check needs --dir"));
             report("check", match after("--popups") {
                 _ if has("--frames") => check::frames(after("--frames").map(PathBuf::from).unwrap_or_default()),
+                _ if has("--names") => check::names(hwnd, after("--names").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--pins") => check::pins(hwnd, dir, after("--pins").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--quick") => check::quick(hwnd, dir, after("--quick").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--menus") => check::menus(hwnd, dir, after("--menus").map(PathBuf::from).unwrap_or_default()),

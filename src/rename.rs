@@ -20,6 +20,10 @@ struct Editing {
 thread_local!(static NOW: RefCell<Option<Editing>> = const { RefCell::new(None) });
 
 /// Shows the box centred on `middle` (screen pixels). `done` gets the text on Enter or a click elsewhere, None on Esc.
+pub fn is_open() -> bool {
+    NOW.with(|n| n.borrow().is_some())
+}
+
 pub fn start(x: i32, middle: i32, width: i32, scale: f32, name: &str, chosen: usize, done: impl FnOnce(Option<String>) + 'static) {
     unsafe {
         let font = CreateFontW(-(14.0 * scale).round() as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));

@@ -1,6 +1,6 @@
 [package]
 name = "stacks-rust"
-version = "2.1.0"
+version = "2.2.0"
 default-run = "stacks-rust"
 edition = "2021"
 publish = false

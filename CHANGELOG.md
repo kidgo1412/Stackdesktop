@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.2.0 - 2026-12-28
+- Selecting a file with a long name shows all of it in a larger highlight: to the right when names are beside the icons, downwards when they are below.
+
 ## 2.1.0 - 2026-12-28
 - Icon frame, as in 1.1.0: every desktop icon in the same rounded shape, white, black or in the icon's own colour (Settings > Desktop). With a frame a stack shows only its newest icon.
 

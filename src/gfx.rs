@@ -93,6 +93,7 @@ pub enum Mark {
 pub struct Tile {
     visual: IDCompositionVisual2, // its own content is the highlight, behind the face
     face: IDCompositionVisual2,
+    full: Option<IDCompositionVisual2>, // a larger highlight with the whole name, behind the face
     mark: Mark,
     fresh: bool, // not placed yet
     dim: f32,    // opacity while shown: less when cut or being dragged
@@ -295,6 +296,67 @@ impl Gfx {
         }
     }
 
+    /// Where the whole name goes when a tile at (x, y) is too small for it. None: it fits.
+    pub fn full_name(&self, look: &Look, name: &str, (x, y): (f32, f32), window: (f32, f32)) -> Result<Option<crate::ui::R>> {
+        let (lx, ly, lw, lh) = look.label;
+        let wide: Vec<u16> = name.encode_utf16().collect();
+        let high = |w: f32| -> Result<f32> {
+            unsafe {
+                let mut m = DWRITE_TEXT_METRICS::default();
+                self.dwrite.CreateTextLayout(&wide, &self.fonts.text, w, 10000.0)?.GetMetrics(&mut m)?;
+                Ok(m.height.ceil())
+            }
+        };
+        if high(lw)? <= lh {
+            return Ok(None);
+        }
+        let (step, edge) = (8.0 * look.scale, 12.0 * look.scale);
+        let (most, room) = if look.right {
+            (window.0 - x - lx - edge, lh) // as many lines as before, only longer
+        } else {
+            (window.0 - 2.0 * edge, window.1 - y - ly - edge) // wider only where the screen ends below
+        };
+        let mut w = lw;
+        while w < most && high(w)? > room {
+            w = (w + step).min(most);
+        }
+        let h = high(w)?.max(if look.right { lh } else { 0.0 });
+        let left = if look.right { x + lx } else { (x + lx + (lw - w) / 2.0).min(window.0 - w - edge).max(edge.min(x + lx)) };
+        Ok(Some(crate::ui::r(left, y + ly, w, h)))
+    }
+
+    /// The tile's highlight grows to `all` and holds the whole name at `text` (both in the window), or is as usual again.
+    pub fn show_full(&self, look: &Look, t: &mut Tile, name: Option<(&str, crate::ui::R, crate::ui::R)>) -> Result<()> {
+        unsafe {
+            if let Some(v) = t.full.take() {
+                t.visual.RemoveVisual(&v)?;
+            }
+            let Some((name, text, all)) = name else {
+                return t.face.SetClip2(&D2D_RECT_F { left: 0.0, top: 0.0, right: look.tile_w, bottom: look.tile_h });
+            };
+            // The short name is cut off the face; the icon stays.
+            let (lx, ly, ..) = look.label;
+            let (right, bottom) = if look.right { (lx, look.tile_h) } else { (look.tile_w, ly) };
+            t.face.SetClip2(&D2D_RECT_F { left: 0.0, top: 0.0, right, bottom })?;
+            let ground = self.record(|dc| {
+                let rect = D2D_RECT_F { left: 0.0, top: 0.0, right: all.w, bottom: all.h };
+                let shape = D2D1_ROUNDED_RECT { rect, radiusX: 6.0 * look.scale, radiusY: 6.0 * look.scale };
+                dc.FillRoundedRectangle(&shape, &dc.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.31), None)?);
+                Ok(())
+            })?;
+            let name = self.name(look, name, (text.x - all.x, text.y - all.y, text.w, text.h + 1.0))?;
+            let v = self.dcomp.CreateVisual()?;
+            v.SetContent(&self.surface(look, (all.w, all.h), &[(ground, None), name])?)?;
+            v.SetOffsetX2(all.x - t.x.to)?;
+            v.SetOffsetY2(all.y - t.y.to)?;
+            t.visual.AddVisual(&v, false, &t.face)?;
+            t.full = Some(v);
+            // Over the other files.
+            self.files.RemoveVisual(&t.visual)?;
+            self.files.AddVisual(&t.visual, true, None)
+        }
+    }
+
     /// Selection rectangle (left, top, right, bottom), or none.
     pub fn show_band(&self, r: Option<(f32, f32, f32, f32)>) -> Result<()> {
         unsafe {
@@ -341,7 +403,7 @@ impl Gfx {
             let face = self.dcomp.CreateVisual()?;
             visual.AddVisual(&face, false, None)?;
             if stack { &self.stacks } else { &self.files }.AddVisual(&visual, false, None)?;
-            Ok(Tile { visual, face, mark: Mark::None, fresh: true, dim: 1.0, effect, zoom, closed: None, opened: None, x: Anim::still(0.0), y: Anim::still(0.0), alpha: Anim::still(0.0), size: Anim::still(1.0), shown: false })
+            Ok(Tile { visual, face, full: None, mark: Mark::None, fresh: true, dim: 1.0, effect, zoom, closed: None, opened: None, x: Anim::still(0.0), y: Anim::still(0.0), alpha: Anim::still(0.0), size: Anim::still(1.0), shown: false })
         }
     }
 
@@ -373,8 +435,7 @@ impl Gfx {
         }
     }
 
-    pub fn dim(&self, t: &mut Tile, faded: bool) -> Result<()> {
-        let dim = if faded { 0.45 } else { 1.0 };
+    pub fn dim(&self, t: &mut Tile, dim: f32) -> Result<()> {
         if t.dim == dim {
             return Ok(());
         }
@@ -437,9 +498,9 @@ impl Gfx {
     }
 
     /// Draws layers with their shadow (blur, drop, strength) into a new surface.
-    fn surface(&self, look: &Look, layers: &[(ID2D1CommandList, Option<(f32, f32, f32)>)]) -> Result<IDCompositionSurface> {
+    fn surface(&self, look: &Look, (w, h): (f32, f32), layers: &[(ID2D1CommandList, Option<(f32, f32, f32)>)]) -> Result<IDCompositionSurface> {
         unsafe {
-            let s = self.dcomp.CreateSurface(look.tile_w as u32, look.tile_h as u32, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
+            let s = self.dcomp.CreateSurface(w.ceil() as u32, h.ceil() as u32, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
             let mut at = POINT::default();
             let dc: ID2D1DeviceContext = s.BeginDraw(None, &mut at)?;
             dc.SetTransform(&Matrix3x2::translation(at.x as f32, at.y as f32));
@@ -462,8 +523,7 @@ impl Gfx {
     }
 
     /// The name, with its shadow.
-    fn name(&self, look: &Look, name: &str) -> Result<(ID2D1CommandList, Option<(f32, f32, f32)>)> {
-        let (x, y, w, h) = look.label;
+    fn name(&self, look: &Look, name: &str, (x, y, w, h): (f32, f32, f32, f32)) -> Result<(ID2D1CommandList, Option<(f32, f32, f32)>)> {
         let list = self.record(|dc| unsafe {
             let wide: Vec<u16> = name.encode_utf16().collect();
             let l = self.dwrite.CreateTextLayout(&wide, &self.fonts.text, w, h)?;
@@ -492,7 +552,7 @@ impl Gfx {
     pub fn draw_file(&self, look: &Look, t: &mut Tile, name: &str, icon: Option<&Pixels>, new: bool, pinned: bool) -> Result<()> {
         let (x, y) = look.icon_at;
         let pic = self.record(|dc| unsafe { icon.map_or(Ok(()), |p| self.picture(dc, p, x, y, look.icon)) })?;
-        let mut layers = vec![(pic, Some((6.0, 1.0, 0.5))), self.name(look, name)?];
+        let mut layers = vec![(pic, Some((6.0, 1.0, 0.5))), self.name(look, name, look.label)?];
         if new {
             // A dot on what was not there at the last look.
             let k = look.scale;
@@ -515,7 +575,7 @@ impl Gfx {
                 Ok(())
             })?, Some((3.0, 0.0, 0.5))));
         }
-        t.closed = Some(self.surface(look, &layers)?);
+        t.closed = Some(self.surface(look, (look.tile_w, look.tile_h), &layers)?);
         self.show_open(t, false)
     }
 
@@ -550,12 +610,12 @@ impl Gfx {
         let bw = (10.0 + 6.5 * n.len() as f32).max(18.0) * k;
         let right = x + look.icon + 4.0 * k;
         let badge = label(crate::ui::color(0xFF000000 | look.badge), 0.0, D2D_RECT_F { left: right - bw, top: y - 4.0 * k, right, bottom: y + 14.0 * k }, 9.0 * k, &n, &self.fonts.small)?;
-        t.closed = Some(self.surface(look, &[(fan, Some((6.0, 1.0, 0.5))), (badge, None), self.name(look, name)?])?);
+        t.closed = Some(self.surface(look, (look.tile_w, look.tile_h), &[(fan, Some((6.0, 1.0, 0.5))), (badge, None), self.name(look, name, look.label)?])?);
 
         let s = look.icon * 0.93;
         let left = x + (look.icon - s) / 2.0;
         let block = label(rgba(1.0, 1.0, 1.0, 0.27), 0.59, D2D_RECT_F { left, top: y + look.icon - s, right: left + s, bottom: y + look.icon }, look.icon * 0.18, glyph, &self.fonts.symbol)?;
-        t.opened = Some(self.surface(look, &[(block, Some((8.0, 1.0, 0.35))), self.name(look, name)?])?);
+        t.opened = Some(self.surface(look, (look.tile_w, look.tile_h), &[(block, Some((8.0, 1.0, 0.35))), self.name(look, name, look.label)?])?);
         Ok(())
     }
 }

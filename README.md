@@ -27,6 +27,7 @@ Windows 11, 64-bit. Nothing else to install. The programs are not signed, so Sma
 - Icon frame: every icon in the same rounded shape, white, black or in its own colour.
 - Windows 11 style menus, with 7-Zip and PowerRename if they are installed. Shift + right-click opens Explorer's own menu.
 - Space shows a quick look: pictures and PDF pages, other files as their icon. Open, copy, rotate, or drag the file out from there. Rotate saves the file.
+- Selecting a file with a long name shows all of it.
 - Resting the mouse on a file shows its full name, time and size.
 
 **Search**

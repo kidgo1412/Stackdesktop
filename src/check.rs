@@ -396,6 +396,37 @@ pub fn frames(shots: PathBuf) -> Result<()> {
     Ok(())
 }
 
+// ---- --names ----
+
+/// The whole name of a selected file, beside and below its icon.
+pub fn names(hwnd: HWND, shots: PathBuf) -> Result<()> {
+    use crate::settings;
+    pump(1000);
+    for right in [true, false] {
+        settings::update(|s| (s.text_right, s.align_left, s.stack_open, s.icon_frame) = (right, true, 0, 0));
+        pump(500);
+        let long = |a: &mut crate::App| a.files.iter().max_by_key(|f| f.item.name.len()).map(|f| (f.id, f.item.kind));
+        let (id, k) = with(|a| Ok(long(a))).unwrap_or_default();
+        with(|a| if a.stacks[k].open || a.stacks[k].tile.is_none() { Ok(()) } else { a.toggle(k) });
+        pump(700);
+        with(|a| { a.select_only(Some(id)); a.paint() });
+        pump(700);
+        let (r, tile) = with(|a| Ok((a.full.as_ref().map(|f| f.2), a.look.label))) ;
+        say(&format!("right {right}: {r:?}, label {tile:?}"), r.is_some_and(|r| if right { r.w > tile.2 } else { r.h > tile.3 }));
+        let hit = with(|a| Ok(r.and_then(|r| a.hit(r.x + r.w - 2.0, r.y + r.h - 2.0))));
+        say("a click on its end is a click on the file", hit == Some(Hit::File(id)));
+        let mut w = RECT::default();
+        let _ = unsafe { GetWindowRect(hwnd, &mut w) };
+        let _ = picture(w, Some(hwnd), shots.join(format!("right_{right}.bmp")));
+        with(|a| { a.select_only(None); a.paint() });
+        say("gone with the selection", with(|a| Ok(a.full.is_none())));
+        let short = with(|a| Ok(a.files.iter().filter(|f| f.tile.shown).min_by_key(|f| f.item.name.len()).map(|f| f.id)));
+        with(|a| { a.select_only(short); a.paint() });
+        say("none for a short name", with(|a| Ok(a.full.is_none())));
+    }
+    Ok(())
+}
+
 // ---- --pins ----
 
 /// Pinning, and the buttons of the quick look, on p1.png and turned.jpg in --dir.
