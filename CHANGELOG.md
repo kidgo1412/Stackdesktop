@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.5.1 - 2026-12-29
+- Names below the icons: the icons stand closer together, as room for a second line is kept only under names that need it.
+- Names below the icons have more width, and a long word goes on in the next line instead of being cut ("Spreadsheets").
+
+## 2.5.0 - 2026-12-29
+- Your own stacks by rule (Settings > Desktop > Stacks by rule): words in the file name, endings, or both.
+- A "Recent" stack, first on the desktop, for the files added or changed today (off until you switch it on).
+- The room between an icon and its name can be set.
+- Click the number beside any slider to type it.
+- The text shadow goes up to 300%.
+- Can be uninstalled from Windows Settings > Apps when it was installed with `install.ps1`.
+
+## 2.4.0 - 2026-12-29
+- The name can be left of its icon, right of it or below it, with the icons on either side of the screen (Settings > Desktop > Text position).
+- Two spacings: between the icons, and from the icons to the edge of the screen.
+- Names towards the edge of the screen: the columns are as narrow as the longest name shown, so no room is lost there.
+- A wide Settings window shows a live preview beside the Desktop options; the other pages are centred.
+
+## 2.2.4 - 2026-12-29
+- Selecting a file with a long name no longer hides the icon below: the icons below slide down to make room. Where the screen has no room left, or the name reaches the next column, the icon under it turns faint instead.
+
 ## 2.2.3 - 2026-12-29
 - The desktop icons stay visible while Windows previews a window (mouse on a taskbar thumbnail, Win + comma).
 

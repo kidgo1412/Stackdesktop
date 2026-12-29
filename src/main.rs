@@ -34,7 +34,7 @@ mod ui;
 
 use gfx::{Gfx, Look, Mark, Tile};
 use settings::Settings;
-use shell::{kind_name, Item, Pixels, KINDS};
+use shell::{kind_name, Item, Pixels};
 use ghost::End;
 use std::{
     cell::RefCell,
@@ -148,6 +148,7 @@ struct App {
     renamed: Option<(PathBuf, PathBuf)>,
     hover: Option<Hit>,
     pressed: Option<Hit>,
+    clicked: Option<Hit>, // the last press, for the second one of a double click
     narrow: bool, // pressed on one of several selected files: only that one stays selected on release
     band: Option<(f32, f32, HashSet<u64>)>, // where it started, what was selected before
     band_shown: bool,
@@ -216,8 +217,8 @@ impl App {
             self.gfx.remove(&f.tile, false)?;
             self.selected.remove(&f.id);
         }
-        for kind in 0..KINDS.len() {
-            let files: Vec<usize> = (0..self.files.len()).filter(|&i| self.files[i].item.kind == kind).collect();
+        for kind in 0..self.stacks.len() {
+            let files: Vec<usize> = (0..self.files.len()).filter(|&i| self.files[i].item.group == kind).collect();
             let s = &mut self.stacks[kind];
             s.files = files;
             if s.files.len() < 2 {
@@ -266,7 +267,7 @@ impl App {
                 continue;
             }
             let icons: Vec<_> = top.iter().rev().filter_map(|(id, _)| self.pixels[id].as_ref()).collect();
-            self.gfx.draw_stack(&self.look, tile, kind_name(kind), KINDS[kind].2, s.files.len(), &icons)?;
+            self.gfx.draw_stack(&self.look, tile, &kind_name(kind), shell::kind_glyph(kind), s.files.len(), &icons)?;
             self.gfx.show_open(tile, s.open)?;
             s.drawn = s.shows.clone();
         }
@@ -282,24 +283,64 @@ impl App {
 
     // ---- places ----
 
+    /// Columns as wide as the widest name shown, when the names are towards the edge.
+    fn narrow(&mut self) -> Result<()> {
+        if !self.look.snug {
+            return Ok(());
+        }
+        let mut widest = if self.set.show_bin { self.gfx.name_width(&self.look, settings::l("Thùng rác", "Recycle Bin"))? } else { 0.0 };
+        for (kind, s) in self.stacks.iter().enumerate() {
+            if s.tile.is_some() {
+                widest = self.gfx.name_width(&self.look, &kind_name(kind))?.max(widest);
+            }
+            if s.tile.is_none() || s.open {
+                for &f in &s.files {
+                    widest = self.gfx.name_width(&self.look, &self.files[f].item.name)?.max(widest);
+                }
+            }
+        }
+        if self.look.narrow(widest) {
+            self.gfx.remark(&self.look)?;
+            for t in self.files.iter_mut().map(|f| &mut f.tile).chain(self.stacks.iter_mut().filter_map(|s| s.tile.as_mut())).chain([&mut self.bin]) {
+                self.gfx.refit(&self.look, t)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Columns from the top left (Windows) or top right (macOS), same sizes as the WPF version.
     fn layout(&mut self, animate: bool) -> Result<()> {
+        self.narrow()?;
         let l = &self.look;
-        let rows = (((self.size.1 - 2.0 * l.pad) / l.cell_h) as usize).max(1);
-        self.cols = (((self.size.0 - 2.0 * l.pad) / l.cell_w) as usize).max(1);
-        let tiles: usize = self.stacks.iter().map(|s| if s.tile.is_none() || s.open { s.files.len() } else { 0 } + s.tile.is_some() as usize).sum();
-        self.max_scroll = (tiles + self.set.show_bin as usize).div_ceil(rows).saturating_sub(self.cols);
+        // First which names have one line: that makes the columns.
+        let mut short = Vec::new();
+        for k in shell::order() {
+            let s = &mut self.stacks[k];
+            if let Some(t) = &mut s.tile {
+                self.gfx.fit_name(l, t, &kind_name(k))?;
+                short.push(t.short);
+            }
+            if s.tile.is_none() || s.open {
+                for &f in &s.files {
+                    let f = &mut self.files[f];
+                    self.gfx.fit_name(l, &mut f.tile, &f.item.name)?;
+                    short.push(f.tile.short);
+                }
+            }
+        }
+        self.gfx.fit_name(l, &mut self.bin, settings::l("Thùng rác", "Recycle Bin"))?;
+        short.push(self.bin.short);
+        let spots = l.flow(self.size.1, &short);
+        self.cols = l.cols(self.size.0);
+        let last = spots.iter().rev().nth(!self.set.show_bin as usize).map_or(0, |s| s.0 + 1);
+        self.max_scroll = last.saturating_sub(self.cols);
         self.scroll = self.scroll.min(self.max_scroll);
         desktop::SCROLLS.store(self.max_scroll > 0, Relaxed);
-        let (scroll, left, width) = (self.scroll as f32, self.set.align_left, self.size.0);
-        let mut n = 0;
-        let mut next = || {
-            let col = (n / rows) as f32 - scroll;
-            let p = (if left { l.pad + col * l.cell_w } else { width - l.pad - (col + 1.0) * l.cell_w }, l.pad + (n % rows) as f32 * l.cell_h);
-            n += 1;
-            p
-        };
-        for s in &mut self.stacks {
+        let (scroll, width) = (self.scroll as f32, self.size.0);
+        let mut spots = spots.into_iter().map(|(col, y)| (l.left_of(col as f32 - scroll, width), y));
+        let mut next = || spots.next().unwrap_or_default();
+        for k in shell::order() {
+            let s = &mut self.stacks[k];
             let Some(tile) = &mut s.tile else {
                 for &f in &s.files {
                     self.gfx.place(&mut self.files[f].tile, next(), true, animate, None)?;
@@ -322,7 +363,7 @@ impl App {
         self.gfx.place(&mut self.bin, next(), self.set.show_bin, animate, None)?;
         for i in 0..2 {
             let on = if i == 0 { self.scroll < self.max_scroll } else { self.scroll > 0 };
-            let on_right = left == (i == 0);
+            let on_right = self.set.align_left == (i == 0);
             let k = l.scale;
             let x = if on_right { width - (gfx::ARROW.0 + 4.0) * k } else { 4.0 * k };
             let y = (self.size.1 - gfx::ARROW.1 * k) / 2.0;
@@ -352,7 +393,7 @@ impl App {
             for t in self.files.iter().map(|f| &f.tile).chain(self.stacks.iter().filter_map(|s| s.tile.as_ref())).chain([&self.bin]).filter(|t| t.shown) {
                 let (x, y) = (t.x.to as i32, t.y.to as i32);
                 let more = if t.swollen() { (14.0 * self.look.scale) as i32 } else { 0 };
-                let one = CreateRectRgn(x - more, y - more, x + self.look.tile_w as i32 + more, y + self.look.tile_h as i32 + more);
+                let one = CreateRectRgn(x - more, y - more, x + self.look.tile_w as i32 + more, y + self.look.tall(t.short) as i32 + more);
                 CombineRgn(Some(all), Some(all), Some(one), RGN_OR);
                 let _ = DeleteObject(one.into());
             }
@@ -411,7 +452,10 @@ impl App {
     /// The options changed.
     fn apply(&mut self) -> Result<()> {
         let old = std::mem::replace(&mut self.set, settings::get());
-        let look = |s: &Settings| (s.icon_size, s.spacing, s.font_size, s.text_font.clone(), s.shadow_level, s.shadow_blur, s.badge(), s.text_right, s.one_icon, s.icon_frame, s.english, s.anim_ms);
+        let look = |s: &Settings| (s.icon_size, s.spacing, s.font_size, s.text_font.clone(), s.shadow_level, s.shadow_blur, s.badge(), (s.text_side, s.edge_gap, s.align_left, s.text_gap, s.text_gap_below, s.stack_rules.clone()), s.one_icon, s.icon_frame, s.english, s.anim_ms);
+        if old.stack_rules != self.set.stack_rules {
+            self.stacks[shell::RECENT + 1..].iter_mut().for_each(|s| s.open = false); // the numbers may mean others now
+        }
         if look(&old) != look(&self.set) {
             return self.rebuild(self.look.scale);
         }
@@ -439,9 +483,7 @@ impl App {
     /// Scrolls until this tile is on the screen.
     fn ensure_visible(&mut self, h: Hit) -> Result<()> {
         let Some(x) = self.tile_of(h).map(|t| t.x.to) else { return Ok(()) };
-        let l = &self.look;
-        let from_edge = if self.set.align_left { x - l.pad } else { self.size.0 - l.pad - l.cell_w - x };
-        let col = (from_edge / l.cell_w).round() as isize; // 0 is the first one shown
+        let col = self.look.col(x, self.size.0); // 0 is the first one shown
         self.scroll_by(if col < 0 { col } else { (col - self.cols as isize + 1).max(0) })
     }
 
@@ -454,7 +496,7 @@ impl App {
         if let Some((id, ..)) = self.full.as_ref().filter(|f| f.3.has((x, y))) {
             return Some(Hit::File(*id));
         }
-        let at = |t: &Tile| t.shown && x >= t.x.to && x < t.x.to + self.look.tile_w && y >= t.y.to && y < t.y.to + self.look.tile_h;
+        let at = |t: &Tile| t.shown && x >= t.x.to && x < t.x.to + self.look.tile_w && y >= t.y.to && y < t.y.to + self.look.tall(t.short);
         if let Some(k) = self.stacks.iter().position(|s| s.tile.as_ref().is_some_and(at)) {
             return Some(Hit::Stack(k));
         }
@@ -467,10 +509,11 @@ impl App {
     /// Highlights what is selected, under the mouse or about to take a drop; fades what is cut or being dragged.
     fn paint(&mut self) -> Result<()> {
         self.show_full()?;
+        self.make_room()?;
         let full = self.full.as_ref().map(|f| (f.0, f.3));
-        // What lies under a long name goes meanwhile, or neither could be read.
-        let under = |t: &Tile| full.is_some_and(|(_, a)| t.x.to < a.x + a.w && t.x.to + self.look.tile_w > a.x && t.y.to < a.y + a.h && t.y.to + self.look.tile_h > a.y);
-        let dim = |t: &Tile, faded: bool| if under(t) { 0.0 } else if faded { 0.45 } else { 1.0 };
+        // What still lies under a long name is faint meanwhile, so the name can be read.
+        let under = |t: &Tile| full.is_some_and(|(_, a)| t.x.to < a.x + a.w && t.x.to + self.look.tile_w > a.x && t.y.to < a.y + a.h && t.y.to + self.look.tall(t.short) > a.y);
+        let dim = |t: &Tile, faded: bool| if under(t) { 0.25 } else if faded { 0.45 } else { 1.0 };
         let look = |h: Hit, selected: bool| {
             if selected || self.drop_on == Some(h) { Mark::Selected } else if self.hover == Some(h) { Mark::Hover } else { Mark::None }
         };
@@ -501,7 +544,7 @@ impl App {
         let l = &self.look;
         let full = match one {
             Some(f) => {
-                let (x, y) = (f.tile.x.to, f.tile.y.to);
+                let (x, y) = (f.tile.x.to, f.tile.home);
                 self.gfx.full_name(l, &f.item.name, (x, y), self.size)?.map(|r| {
                     let (left, pad) = (x.min(r.x - 4.0 * l.scale), 8.0 * l.scale);
                     let all = ui::r(left, y, (r.x + r.w + pad).max(x + l.tile_w) - left, (r.y + r.h + pad).max(y + l.tile_h) - y);
@@ -526,9 +569,23 @@ impl App {
         Ok(())
     }
 
+    /// The tiles below a long name slide down, as far as the screen has room.
+    fn make_room(&mut self) -> Result<()> {
+        let at = self.full.as_ref().and_then(|(id, .., all)| self.files.iter().find(|f| f.id == *id).map(|f| (f.tile.x.to, f.tile.home, all.h - self.look.cell_h)));
+        let below = |t: &Tile| at.is_some_and(|(x, y, _)| t.shown && (t.x.to - x).abs() < 1.0 && t.home > y + 1.0);
+        let tiles = || self.files.iter().map(|f| &f.tile).chain(self.stacks.iter().filter_map(|s| s.tile.as_ref())).chain([&self.bin]);
+        let last = tiles().filter(|t| below(t)).map(|t| t.home).fold(0.0, f32::max);
+        let by = at.map_or(0.0, |a| a.2.min(self.size.1 - last - self.look.tile_h).max(0.0));
+        for t in self.files.iter_mut().map(|f| &mut f.tile).chain(self.stacks.iter_mut().filter_map(|s| s.tile.as_mut())).chain([&mut self.bin]) {
+            let by = if below(t) { by } else { 0.0 };
+            self.gfx.push(t, by)?;
+        }
+        Ok(())
+    }
+
     /// Shown files in the order they stand on the screen.
     fn in_order(&self) -> Vec<u64> {
-        self.stacks.iter().flat_map(|s| &s.files).map(|&i| &self.files[i]).filter(|f| f.tile.shown).map(|f| f.id).collect()
+        shell::order().flat_map(|k| &self.stacks[k].files).map(|&i| &self.files[i]).filter(|f| f.tile.shown).map(|f| f.id).collect()
     }
 
     fn select_only(&mut self, id: Option<u64>) {
@@ -538,8 +595,12 @@ impl App {
     }
 
     fn press(&mut self, x: f32, y: f32) -> Result<()> {
+        self.press_on(self.hit(x, y), x, y)
+    }
+
+    fn press_on(&mut self, on: Option<Hit>, x: f32, y: f32) -> Result<()> {
         let key = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
-        self.pressed = self.hit(x, y);
+        (self.pressed, self.clicked) = (on, on);
         self.start = (x, y);
         self.narrow = false;
         match self.pressed {
@@ -573,7 +634,8 @@ impl App {
 
     /// Gives the stack that was clicked.
     fn release(&mut self, x: f32, y: f32) -> Result<Option<usize>> {
-        let same = self.hit(x, y) == self.pressed;
+        // The press may have moved the tile away from under the mouse.
+        let same = self.hit(x, y) == self.pressed || ((x - self.start.0).abs() < 4.0 && (y - self.start.1).abs() < 4.0);
         match self.pressed.take() {
             Some(Hit::Stack(k)) if same => return Ok(Some(k)),
             Some(Hit::Arrow(i)) if same => self.scroll_by((self.cols as isize - 1).max(1) * if i == 0 { 1 } else { -1 })?,
@@ -592,7 +654,7 @@ impl App {
         let (l, t, r, b) = (sx.min(x), sy.min(y), sx.max(x), sy.max(y));
         let touched = self.files.iter().filter(|f| {
             let t0 = &f.tile;
-            t0.shown && t0.x.to < r && t0.x.to + self.look.tile_w > l && t0.y.to < b && t0.y.to + self.look.tile_h > t
+            t0.shown && t0.x.to < r && t0.x.to + self.look.tile_w > l && t0.y.to < b && t0.y.to + self.look.tall(t0.short) > t
         });
         self.selected = before.iter().copied().chain(touched.map(|f| f.id)).collect();
         if !self.band_shown {
@@ -631,7 +693,7 @@ impl App {
         }
         self.layout(true)?;
         if self.mode == Mode::Bench {
-            self.note(&format!("{} {} ({n}): {:.2} ms", if open { "open " } else { "close" }, KINDS[k].1, t0.elapsed().as_secs_f64() * 1000.0));
+            self.note(&format!("{} {} ({n}): {:.2} ms", if open { "open " } else { "close" }, kind_name(k), t0.elapsed().as_secs_f64() * 1000.0));
         }
         Ok(())
     }
@@ -651,7 +713,7 @@ impl App {
         let t = self.tile_of(h)?;
         let mut p = POINT { x: t.x.to as i32, y: t.y.to as i32 };
         let _ = unsafe { ClientToScreen(self.hwnd, &mut p) };
-        Some(RECT { left: p.x, top: p.y, right: p.x + self.look.tile_w as i32, bottom: p.y + self.look.tile_h as i32 })
+        Some(RECT { left: p.x, top: p.y, right: p.x + self.look.tile_w as i32, bottom: p.y + self.look.tall(t.short) as i32 })
     }
 
     /// Size of the icons a tile shows, and their middle on the screen.
@@ -659,7 +721,7 @@ impl App {
         let t = self.tile_of(h).filter(|t| t.shown)?;
         let fan = matches!(h, Hit::Stack(k) if self.stacks[k].files.len() > 1 && !self.set.newest_only());
         let size = if fan { (self.look.icon * 0.86).round() } else { self.look.icon };
-        let mut p = POINT { x: (t.x.to + self.look.icon_at.0 + self.look.icon / 2.0) as i32, y: (t.y.to + self.look.icon_at.1 + self.look.icon - size / 2.0) as i32 };
+        let mut p = POINT { x: (t.x.to - self.look.trim() + self.look.icon_at.0 + self.look.icon / 2.0) as i32, y: (t.y.to + self.look.icon_at.1 + self.look.icon - size / 2.0) as i32 };
         let _ = unsafe { ClientToScreen(self.hwnd, &mut p) };
         Some((size, p))
     }
@@ -697,7 +759,7 @@ impl App {
             .chain(self.files.iter().map(|f| (Hit::File(f.id), &f.tile)))
             .chain([(Hit::Bin, &self.bin)])
             .filter(|(_, t)| t.shown)
-            .map(|(h, t)| (h, t.x.to, t.y.to))
+            .map(|(h, t)| (h, t.x.to, t.home))
             .collect();
         let range = shift && self.anchor.is_some();
         let upright = k == VK_UP || k == VK_DOWN;
@@ -743,7 +805,7 @@ impl App {
         if !self.asked.is_empty() {
             return Ok(true);
         }
-        let real: Vec<usize> = (0..KINDS.len()).filter(|&k| self.stacks[k].tile.is_some()).collect();
+        let real: Vec<usize> = (0..self.stacks.len()).filter(|&k| self.stacks[k].tile.is_some()).collect();
         if real.is_empty() || self.bench >= real.len() * 2 * BENCH_CYCLES {
             // Explorer's menu loads the menu programs of other makers into this process: see what that costs.
             let one: Vec<PathBuf> = self.files.iter().find(|f| f.item.kind > 1).map(|f| f.item.path.clone()).into_iter().collect();
@@ -823,7 +885,7 @@ fn rescan(animate: bool) {
 fn close_stacks() {
     panel::close_all();
     with(|a| {
-        for k in 0..KINDS.len() {
+        for k in 0..a.stacks.len() {
             if a.stacks[k].open {
                 a.toggle(k)?;
             }
@@ -835,12 +897,12 @@ fn close_stacks() {
 
 /// Every file on the desktop, in the order of the stacks.
 fn desktop_files() -> Vec<Item> {
-    with(|a| Ok(a.stacks.iter().flat_map(|s| &s.files).map(|&i| a.files[i].item.clone()).collect()))
+    with(|a| Ok(shell::order().flat_map(|k| &a.stacks[k].files).map(|&i| a.files[i].item.clone()).collect()))
 }
 
 /// Selects these files, opening the stacks they are in.
 fn reveal(paths: &[PathBuf]) {
-    let mut kinds: Vec<usize> = with(|a| Ok(a.files.iter().filter(|f| !f.tile.shown && paths.contains(&f.item.path)).map(|f| f.item.kind).collect()));
+    let mut kinds: Vec<usize> = with(|a| Ok(a.files.iter().filter(|f| !f.tile.shown && paths.contains(&f.item.path)).map(|f| f.item.group).collect()));
     kinds.sort();
     kinds.dedup();
     for k in kinds {
@@ -901,7 +963,8 @@ fn rename_file(hwnd: HWND) {
         let Some(Hit::File(id)) = a.cursor else { return Ok(None) };
         let l = &a.look;
         Ok(a.files.iter().find(|f| f.id == id && f.tile.shown).map(|f| {
-            let (x, y, w, h) = l.label;
+            let (x, y, _, h) = l.label;
+            let w = l.name_w();
             (f.item.path.clone(), f.item.name.clone(), f.tile.x.to + x - 4.0 * l.scale, f.tile.y.to + y + h / 2.0, w + 4.0 * l.scale, l.scale)
         }))
     }) else { return };
@@ -1140,7 +1203,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
                         desktop::unown(hwnd);
                     }
                 }
-                T_MEMORY => with(|a| Ok(a.note("running"))),
+                T_MEMORY => {
+                    with(|a| Ok(a.note("running")));
+                    if shell::new_day() {
+                        rescan(true); // what was today's is not any more
+                    }
+                }
                 T_FIT if !desktop::ready() => {} // Explorer is still starting: next tick
                 id => {
                     let _ = KillTimer(Some(hwnd), id);
@@ -1200,7 +1268,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
                 }
             }
             WM_LBUTTONDBLCLK => with(|a| {
-                a.press(x, y)?;
+                // The first click may have moved the tile away from under the mouse.
+                let on = a.clicked.filter(|h| !matches!(h, Hit::Arrow(_)) && a.tile_of(*h).is_some_and(|t| t.shown)).or(a.hit(x, y));
+                a.press_on(on, x, y)?;
                 match a.pressed.take() {
                     Some(Hit::File(_)) => shell::open(a.chosen()),
                     Some(Hit::Bin) => shell::open(vec![shell::BIN.into()]),
@@ -1430,7 +1500,7 @@ fn main() -> Result<()> {
         let dirs = after("--dir").map_or_else(shell::desktop_dirs, |d| vec![PathBuf::from(d)]);
         shell::watch(hwnd, &dirs, WM_FILES);
         shell::watch(hwnd, &[shell::BIN.into()], WM_BIN);
-        let gfx = Gfx::new(hwnd, &look, has("--gpu"), (mode == Mode::Try).then_some(size))?;
+        let gfx = Gfx::new(hwnd, &look, has("--gpu"), if has("--groups") { Some((size, 0.75)) } else { (mode == Mode::Try).then_some((size, 0.15)) })?;
         ui::init(gfx.dcomp.clone(), gfx.dwrite.clone());
         ui::dark_menus();
         let mut app = App {
@@ -1441,14 +1511,14 @@ fn main() -> Result<()> {
             set: settings::get(),
             scroll: 0, max_scroll: 0, cols: 1, arrows: [None; 2], full: None, known: None, paused: false,
             files: vec![],
-            stacks: KINDS.iter().map(|_| Stack::default()).collect(),
+            stacks: (0..shell::STACKS).map(|_| Stack::default()).collect(),
             next_id: 0,
             ask, icons,
             asked: HashSet::new(),
             pixels: HashMap::new(),
             selected: HashSet::new(),
             anchor: None, cursor: None, start: (0.0, 0.0), dragged: HashSet::new(), from: None, over: None, landed: None, cut: HashSet::new(), drop_on: None, sprung: false, renamed: None,
-            hover: None, pressed: None, narrow: false, band: None, band_shown: false,
+            hover: None, pressed: None, clicked: None, narrow: false, band: None, band_shown: false,
             started: Instant::now(),
             bench: 0,
             log,
@@ -1480,6 +1550,7 @@ fn main() -> Result<()> {
             ON_DESKTOP.store(true, Relaxed);
             desktop::watch(hwnd);
             tray(hwnd, true);
+            shell::new_day();
             SetTimer(Some(hwnd), T_MEMORY, 600_000, None);
             shell::warm_menu(with(|a| Ok(a.files.iter().find(|f| f.item.kind > 1).map(|f| f.item.path.clone()))));
         }
@@ -1500,6 +1571,7 @@ fn main() -> Result<()> {
             report("check", match after("--popups") {
                 _ if has("--frames") => check::frames(after("--frames").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--bars") => check::bars(hwnd, dir, after("--bars").map(PathBuf::from).unwrap_or_default()),
+                _ if has("--groups") => check::groups(hwnd, after("--groups").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--names") => check::names(hwnd, after("--names").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--pins") => check::pins(hwnd, dir, after("--pins").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--quick") => check::quick(hwnd, dir, after("--quick").map(PathBuf::from).unwrap_or_default()),

@@ -1,5 +1,5 @@
 //! Drawing (Direct2D) and motion (DirectComposition) of the tiles.
-use crate::{settings::Settings, shell::Pixels};
+use crate::{settings, settings::Settings, shell::Pixels};
 use std::time::Instant;
 use windows::{
     core::*,
@@ -21,14 +21,20 @@ use windows_numerics::{Matrix3x2, Vector2};
 pub struct Look {
     pub scale: f32,
     pub icon: f32,
-    pub pad: f32,
+    pub pad: f32, // from the icons to the edges of the screen
+    far: f32,     // the same at the side they do not start from
+    left: bool,   // they start from the left
     pub tile_w: f32,
-    pub tile_h: f32,
+    full_w: f32, // tile_w before the columns were narrowed; the faces are drawn this wide
+    pub tile_h: f32, // with a name of two lines, see tall
+    line: f32,       // what a name of one line below its icon saves
     pub cell_w: f32,
     pub cell_h: f32,
     pub icon_at: (f32, f32),
     pub label: (f32, f32, f32, f32), // place, width, height
     pub anim: f32,                   // seconds
+    pub mirror: bool,                // the name left of the icon
+    pub snug: bool,                  // the name is towards the edge: columns as narrow as the names allow
     right: bool,                     // the name beside the icon, not under it
     font: (HSTRING, f32),
     shadow: (f32, f32), // of the name: blur, strength
@@ -39,25 +45,85 @@ impl Look {
     pub fn new(scale: f32, s: &Settings) -> Look {
         let r = |v: f32| (v * scale).round();
         let (icon, font, gap) = (s.icon_size as f32, s.font_size as f32, s.spacing as f32);
-        let base = if s.text_right { icon + 170.0 } else { icon + 44.0 + (font - 12.0) * 3.0 };
+        let beside = s.text_side != settings::BELOW;
+        let (near, under) = (s.text_gap as f32, s.text_gap_below as f32);
+        let base = if beside { icon + 154.0 + near } else { (icon + 44.0 + (font - 12.0) * 3.0).max(font * 7.0 + 16.0) }; // "Spreadsheets" fits
         let two = (font * 2.8).ceil(); // lines of the name
         let w = base - 8.0;
-        let h = if s.text_right { icon.max(two) + 18.0 } else { icon + 26.0 + two };
-        let (icon_at, label) = if s.text_right {
-            ((8.0, (h - icon) / 2.0), (icon + 24.0, (h - icon.max(two)) / 2.0, w - icon - 28.0, icon.max(two)))
+        let h = if beside { icon.max(two) + 18.0 } else { icon + 14.0 + under + two };
+        let mirror = s.text_side == settings::LEFT;
+        let (icon_at, label) = if mirror {
+            ((w - 8.0 - icon, (h - icon) / 2.0), (4.0, (h - icon.max(two)) / 2.0, w - icon - 12.0 - near, icon.max(two)))
+        } else if beside {
+            ((8.0, (h - icon) / 2.0), (icon + 8.0 + near, (h - icon.max(two)) / 2.0, w - icon - 12.0 - near, icon.max(two)))
         } else {
-            (((w - icon) / 2.0, 12.0), (4.0, icon + 16.0, w - 8.0, two + 2.0))
+            (((w - icon) / 2.0, 8.0), (4.0, icon + 8.0 + under, w - 8.0, two + 2.0))
         };
         Look {
-            scale, icon: r(icon), pad: r(16.0), tile_w: r(w), tile_h: r(h), cell_w: r(base + gap), cell_h: r(h + gap),
+            scale, icon: r(icon), pad: r(s.edge_gap as f32), far: r(16.0), left: s.align_left, tile_w: r(w), full_w: r(w), tile_h: r(h), line: if beside { 0.0 } else { r(two / 2.0) }, cell_w: r(base + gap), cell_h: r(h + gap),
             icon_at: (r(icon_at.0), r(icon_at.1)),
             label: (r(label.0), r(label.1), r(label.2), r(label.3)),
             anim: s.anim_ms as f32 / 1000.0,
-            right: s.text_right,
+            mirror,
+            snug: beside && mirror == s.align_left,
+            right: beside,
             font: (HSTRING::from(if s.text_font.is_empty() { "Segoe UI" } else { &s.text_font }), font),
             shadow: (s.shadow_blur as f32, s.shadow_level as f32 / 100.0),
             badge: s.badge(),
         }
+    }
+
+    /// Narrows the columns to names this wide. False: they are already.
+    pub fn narrow(&mut self, widest: f32) -> bool {
+        let to = self.full_w - (self.label.2 - widest.ceil()).max(0.0);
+        let same = to == self.tile_w;
+        self.cell_w += to - self.tile_w;
+        self.tile_w = to;
+        !same
+    }
+
+    /// How much of a face is left of its tile: narrowed columns lose the side of the name.
+    pub fn trim(&self) -> f32 {
+        if self.mirror { self.full_w - self.tile_w } else { 0.0 }
+    }
+
+    /// Height of a tile. short: its name has one line.
+    pub fn tall(&self, short: bool) -> f32 {
+        self.tile_h - if short { self.line } else { 0.0 }
+    }
+
+    /// Columns that a window this wide has room for.
+    pub fn cols(&self, w: f32) -> usize {
+        (((w - self.pad - self.far) / self.cell_w) as usize).max(1)
+    }
+
+    /// Column and top of each tile, one below the other. short: as in tall.
+    pub fn flow(&self, height: f32, short: &[bool]) -> Vec<(usize, f32)> {
+        let (mut col, mut y) = (0, self.pad);
+        short.iter().map(|&s| {
+            let step = self.tall(s) + self.cell_h - self.tile_h;
+            if y > self.pad && y + step > height - self.pad + 0.5 {
+                (col, y) = (col + 1, self.pad);
+            }
+            y += step;
+            (col, y - step)
+        }).collect()
+    }
+
+    /// Left end of a column in a window this wide.
+    pub fn left_of(&self, col: f32, width: f32) -> f32 {
+        let x = self.pad + col * self.cell_w;
+        if self.left { x } else { width - x - self.tile_w }
+    }
+
+    /// The column of a tile at x.
+    pub fn col(&self, x: f32, width: f32) -> isize {
+        ((if self.left { x } else { width - x - self.tile_w } - self.pad) / self.cell_w).round() as isize
+    }
+
+    /// Width of the name's place on the screen.
+    pub fn name_w(&self) -> f32 {
+        self.label.2 - (self.full_w - self.tile_w)
     }
 }
 
@@ -95,6 +161,7 @@ pub struct Tile {
     face: IDCompositionVisual2,
     full: Option<IDCompositionVisual2>, // a larger highlight with the whole name, behind the face
     mark: Mark,
+    pub short: bool, // its name has one line
     fresh: bool, // not placed yet
     dim: f32,    // opacity while shown: less when cut or being dragged
     effect: IDCompositionEffectGroup,
@@ -103,6 +170,8 @@ pub struct Tile {
     opened: Option<IDCompositionSurface>,
     pub x: Anim,
     pub y: Anim,
+    pub home: f32, // y without the push of a long name above
+    push: f32,
     alpha: Anim,
     size: Anim,
     pub shown: bool,
@@ -126,7 +195,7 @@ pub struct Gfx {
     stacks: IDCompositionVisual2,
     band: IDCompositionVisual2, // selection rectangle: a fill and four edges
     band_parts: Vec<IDCompositionVisual2>,
-    marks: [IDCompositionSurface; 2],
+    marks: [IDCompositionSurface; 4], // hover and selected, then both for short tiles
     arrows: [IDCompositionVisual2; 2], // more columns that way
     fonts: Fonts,
     pub dwrite: IDWriteFactory,
@@ -153,9 +222,13 @@ impl Fonts {
             let text = format(PCWSTR(look.font.0.as_ptr()), DWRITE_FONT_WEIGHT_NORMAL, look.font.1)?;
             if look.right {
                 text.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+                if look.mirror {
+                    text.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+                }
             } else {
                 text.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
             }
+            text.SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK)?; // a word wider than the tile goes on below
             let dots = dwrite.CreateEllipsisTrimmingSign(&text)?;
             text.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &dots)?;
             let small = format(w!("Segoe UI"), DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.0)?;
@@ -182,14 +255,19 @@ fn solid(dcomp: &IDCompositionDesktopDevice, c: D2D1_COLOR_F) -> Result<IDCompos
 }
 
 /// Highlight behind a tile.
-fn mark(dcomp: &IDCompositionDesktopDevice, look: &Look, strength: f32) -> Result<IDCompositionSurface> {
+fn marks(dcomp: &IDCompositionDesktopDevice, look: &Look) -> Result<[IDCompositionSurface; 4]> {
+    let one = |short, strength| mark(dcomp, look, look.tall(short), strength);
+    Ok([one(false, 0.16)?, one(false, 0.31)?, one(true, 0.16)?, one(true, 0.31)?])
+}
+
+fn mark(dcomp: &IDCompositionDesktopDevice, look: &Look, h: f32, strength: f32) -> Result<IDCompositionSurface> {
     unsafe {
-        let s = dcomp.CreateSurface(look.tile_w as u32, look.tile_h as u32, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
+        let s = dcomp.CreateSurface(look.tile_w as u32, h as u32, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
         let mut at = POINT::default();
         let dc: ID2D1DeviceContext = s.BeginDraw(None, &mut at)?;
         dc.SetTransform(&Matrix3x2::translation(at.x as f32, at.y as f32));
         dc.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
-        let rect = D2D_RECT_F { left: 0.0, top: 0.0, right: look.tile_w, bottom: look.tile_h };
+        let rect = D2D_RECT_F { left: 0.0, top: 0.0, right: look.tile_w, bottom: h };
         let shape = D2D1_ROUNDED_RECT { rect, radiusX: 6.0 * look.scale, radiusY: 6.0 * look.scale };
         dc.FillRoundedRectangle(&shape, &dc.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, strength), None)?);
         s.EndDraw()?;
@@ -206,7 +284,7 @@ fn stretch(v: &IDCompositionVisual2, x: f32, y: f32, w: f32, h: f32) -> Result<(
 }
 
 impl Gfx {
-    pub fn new(hwnd: HWND, look: &Look, gpu: bool, backdrop: Option<(f32, f32)>) -> Result<Gfx> {
+    pub fn new(hwnd: HWND, look: &Look, gpu: bool, backdrop: Option<((f32, f32), f32)>) -> Result<Gfx> {
         unsafe {
             let mut d3d = None;
             // Each tile is drawn once; the movement is the compositor's work, so the processor is fast enough here.
@@ -220,10 +298,10 @@ impl Gfx {
             let target = dcomp.CreateTargetForHwnd(hwnd, false)?;
             let root = dcomp.CreateVisual()?;
             target.SetRoot(&root)?;
-            if let Some((w, h)) = backdrop {
-                // One small dark surface stretched over the window.
+            if let Some(((w, h), grey)) = backdrop {
+                // One small surface stretched over the window.
                 let v = dcomp.CreateVisual()?;
-                v.SetContent(&solid(&dcomp, rgba(0.10, 0.16, 0.24, 1.0))?)?;
+                v.SetContent(&solid(&dcomp, rgba(grey, grey, grey, 1.0))?)?;
                 stretch(&v, 0.0, 0.0, w, h)?;
                 root.AddVisual(&v, false, None)?;
             }
@@ -242,7 +320,7 @@ impl Gfx {
                 v.SetContent(if i == 0 { &fill } else { &edge })?;
                 band_parts.push(v);
             }
-            let marks = [mark(&dcomp, look, 0.16)?, mark(&dcomp, look, 0.31)?];
+            let marks = marks(&dcomp, look)?;
             let fonts = Fonts::new(&dwrite, look)?;
             let arrows = [layer()?, layer()?];
             Ok(Gfx { d3d, pen, dcomp, _target: target, files, stacks, band, band_parts, marks, arrows, fonts, dwrite, anim: look.anim })
@@ -269,8 +347,37 @@ impl Gfx {
     pub fn rescale(&mut self, look: &Look) -> Result<()> {
         self.anim = look.anim;
         self.fonts = Fonts::new(&self.dwrite, look)?;
-        self.marks = [mark(&self.dcomp, look, 0.16)?, mark(&self.dcomp, look, 0.31)?];
+        self.marks = marks(&self.dcomp, look)?;
         Ok(())
+    }
+
+    /// Highlights of another width. The caller takes the old ones off its tiles.
+    pub fn remark(&mut self, look: &Look) -> Result<()> {
+        self.marks = marks(&self.dcomp, look)?;
+        Ok(())
+    }
+
+    /// Notes whether the name under a tile's icon has one line.
+    pub fn fit_name(&self, look: &Look, t: &mut Tile, name: &str) -> Result<()> {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        if !look.right {
+            let wide: Vec<u16> = name.encode_utf16().collect();
+            unsafe { self.dwrite.CreateTextLayout(&wide, &self.fonts.text, look.label.2, 10000.0)?.GetMetrics(&mut m)? };
+        }
+        let short = m.lineCount == 1;
+        if t.short != short {
+            self.mark(t, Mark::None)?; // paint() gives one of the other height
+            t.short = short;
+        }
+        Ok(())
+    }
+
+    /// Width of a name on its tile, in as many lines as it takes.
+    pub fn name_width(&self, look: &Look, name: &str) -> Result<f32> {
+        let wide: Vec<u16> = name.encode_utf16().collect();
+        let mut m = DWRITE_TEXT_METRICS::default();
+        unsafe { self.dwrite.CreateTextLayout(&wide, &self.fonts.text, look.label.2, look.label.3)?.GetMetrics(&mut m)? };
+        Ok(m.width)
     }
 
     /// Edge arrow i (0 more, 1 back) at this place, or none.
@@ -299,6 +406,7 @@ impl Gfx {
     /// Where the whole name goes when a tile at (x, y) is too small for it. None: it fits.
     pub fn full_name(&self, look: &Look, name: &str, (x, y): (f32, f32), window: (f32, f32)) -> Result<Option<crate::ui::R>> {
         let (lx, ly, lw, lh) = look.label;
+        let lx = lx - look.trim();
         let wide: Vec<u16> = name.encode_utf16().collect();
         let high = |w: f32| -> Result<f32> {
             unsafe {
@@ -311,17 +419,19 @@ impl Gfx {
             return Ok(None);
         }
         let (step, edge) = (8.0 * look.scale, 12.0 * look.scale);
-        let (most, room) = if look.right {
+        let (most, room) = if look.mirror {
+            (x + lx + lw - edge, lh)
+        } else if look.right {
             (window.0 - x - lx - edge, lh) // as many lines as before, only longer
         } else {
             (window.0 - 2.0 * edge, window.1 - y - ly - edge) // wider only where the screen ends below
         };
-        let mut w = lw;
+        let mut w = if look.snug { lw.min(most) } else { lw };
         while w < most && high(w)? > room {
             w = (w + step).min(most);
         }
         let h = high(w)?.max(if look.right { lh } else { 0.0 });
-        let left = if look.right { x + lx } else { (x + lx + (lw - w) / 2.0).min(window.0 - w - edge).max(edge.min(x + lx)) };
+        let left = if look.mirror { x + lx + lw - w } else if look.right { x + lx } else { (x + lx + (lw - w) / 2.0).min(window.0 - w - edge).max(edge.min(x + lx)) };
         Ok(Some(crate::ui::r(left, y + ly, w, h)))
     }
 
@@ -332,12 +442,13 @@ impl Gfx {
                 t.visual.RemoveVisual(&v)?;
             }
             let Some((name, text, all)) = name else {
-                return t.face.SetClip2(&D2D_RECT_F { left: 0.0, top: 0.0, right: look.tile_w, bottom: look.tile_h });
+                return t.face.SetClip2(&D2D_RECT_F { left: 0.0, top: 0.0, right: look.full_w, bottom: look.tile_h });
             };
             // The short name is cut off the face; the icon stays.
-            let (lx, ly, ..) = look.label;
-            let (right, bottom) = if look.right { (lx, look.tile_h) } else { (look.tile_w, ly) };
-            t.face.SetClip2(&D2D_RECT_F { left: 0.0, top: 0.0, right, bottom })?;
+            let (lx, ly, lw, _) = look.label;
+            let left = if look.mirror { lx + lw } else { 0.0 };
+            let (right, bottom) = if look.mirror { (look.full_w, look.tile_h) } else if look.right { (lx, look.tile_h) } else { (look.tile_w, ly) };
+            t.face.SetClip2(&D2D_RECT_F { left, top: 0.0, right, bottom })?;
             let ground = self.record(|dc| {
                 let rect = D2D_RECT_F { left: 0.0, top: 0.0, right: all.w, bottom: all.h };
                 let shape = D2D1_ROUNDED_RECT { rect, radiusX: 6.0 * look.scale, radiusY: 6.0 * look.scale };
@@ -348,7 +459,7 @@ impl Gfx {
             let v = self.dcomp.CreateVisual()?;
             v.SetContent(&self.surface(look, (all.w, all.h), &[(ground, None), name])?)?;
             v.SetOffsetX2(all.x - t.x.to)?;
-            v.SetOffsetY2(all.y - t.y.to)?;
+            v.SetOffsetY2(all.y - t.home)?;
             t.visual.AddVisual(&v, false, &t.face)?;
             t.full = Some(v);
             // Over the other files.
@@ -372,14 +483,21 @@ impl Gfx {
         self.commit()
     }
 
+    /// The columns have another width: the highlight is taken off, paint() gives the new one.
+    pub fn refit(&self, look: &Look, t: &mut Tile) -> Result<()> {
+        unsafe { t.face.SetOffsetX2(-look.trim())? };
+        self.mark(t, Mark::None)
+    }
+
     pub fn mark(&self, t: &mut Tile, m: Mark) -> Result<()> {
         if t.mark != m {
             t.mark = m;
+            let of = t.short as usize * 2;
             unsafe {
                 match m {
                     Mark::None => t.visual.SetContent(None)?,
-                    Mark::Hover => t.visual.SetContent(&self.marks[0])?,
-                    Mark::Selected => t.visual.SetContent(&self.marks[1])?,
+                    Mark::Hover => t.visual.SetContent(&self.marks[of])?,
+                    Mark::Selected => t.visual.SetContent(&self.marks[of + 1])?,
                 }
             }
         }
@@ -401,9 +519,10 @@ impl Gfx {
             visual.SetEffect(&effect)?;
             visual.SetTransform(&zoom)?;
             let face = self.dcomp.CreateVisual()?;
+            face.SetOffsetX2(-look.trim())?;
             visual.AddVisual(&face, false, None)?;
             if stack { &self.stacks } else { &self.files }.AddVisual(&visual, false, None)?;
-            Ok(Tile { visual, face, full: None, mark: Mark::None, fresh: true, dim: 1.0, effect, zoom, closed: None, opened: None, x: Anim::still(0.0), y: Anim::still(0.0), alpha: Anim::still(0.0), size: Anim::still(1.0), shown: false })
+            Ok(Tile { visual, face, full: None, mark: Mark::None, short: false, fresh: true, dim: 1.0, effect, zoom, closed: None, opened: None, x: Anim::still(0.0), y: Anim::still(0.0), home: 0.0, push: 0.0, alpha: Anim::still(0.0), size: Anim::still(1.0), shown: false })
         }
     }
 
@@ -414,10 +533,14 @@ impl Gfx {
         }
         t.fresh = false;
         t.shown = shown;
+        t.home = p.1;
+        if !shown {
+            t.push = 0.0;
+        }
         let (alpha, size) = if shown { (t.dim, 1.0) } else { (0.0, 0.6) };
         unsafe {
             if let Some(a) = self.go(&mut t.x, p.0, animate)? { t.visual.SetOffsetX(&a)? } else { t.visual.SetOffsetX2(t.x.to)? }
-            if let Some(a) = self.go(&mut t.y, p.1, animate)? { t.visual.SetOffsetY(&a)? } else { t.visual.SetOffsetY2(t.y.to)? }
+            if let Some(a) = self.go(&mut t.y, p.1 + t.push, animate)? { t.visual.SetOffsetY(&a)? } else { t.visual.SetOffsetY2(t.y.to)? }
             if let Some(a) = self.go(&mut t.alpha, alpha, animate)? { t.effect.SetOpacity(&a)? } else { t.effect.SetOpacity2(alpha)? }
         }
         self.zoom(t, size, animate)
@@ -432,6 +555,17 @@ impl Gfx {
                 t.zoom.SetScaleX2(size)?;
                 t.zoom.SetScaleY2(size)
             }
+        }
+    }
+
+    /// Slides a tile this far below its place, to make room for a long name.
+    pub fn push(&self, t: &mut Tile, by: f32) -> Result<()> {
+        if t.push == by {
+            return Ok(());
+        }
+        t.push = by;
+        unsafe {
+            if let Some(a) = self.go(&mut t.y, t.home + by, true)? { t.visual.SetOffsetY(&a) } else { t.visual.SetOffsetY2(t.y.to) }
         }
     }
 
@@ -510,10 +644,15 @@ impl Gfx {
                     let e = dc.CreateEffect(&CLSID_D2D1Shadow)?;
                     e.SetInput(0, list, true);
                     e.SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &(blur * look.scale / 3.0).to_ne_bytes())?;
-                    let color: Vec<u8> = [0.0, 0.0, 0.0, *strength].iter().flat_map(|v: &f32| v.to_ne_bytes()).collect();
-                    e.SetValue(D2D1_SHADOW_PROP_COLOR.0 as u32, D2D1_PROPERTY_TYPE_VECTOR4, &color)?;
                     let by = Vector2 { X: 0.0, Y: drop * look.scale };
-                    dc.DrawImage(&e.GetOutput()?, Some(&by), None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+                    // The blur thins it out: above 1 it is drawn again on top of itself.
+                    let mut left = *strength;
+                    while left > 0.001 {
+                        let color: Vec<u8> = [0.0, 0.0, 0.0, left.min(1.0)].iter().flat_map(|v: &f32| v.to_ne_bytes()).collect();
+                        e.SetValue(D2D1_SHADOW_PROP_COLOR.0 as u32, D2D1_PROPERTY_TYPE_VECTOR4, &color)?;
+                        dc.DrawImage(&e.GetOutput()?, Some(&by), None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+                        left -= 1.0;
+                    }
                 }
                 dc.DrawImage(list, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
             }
@@ -575,7 +714,7 @@ impl Gfx {
                 Ok(())
             })?, Some((3.0, 0.0, 0.5))));
         }
-        t.closed = Some(self.surface(look, (look.tile_w, look.tile_h), &layers)?);
+        t.closed = Some(self.surface(look, (look.full_w, look.tile_h), &layers)?);
         self.show_open(t, false)
     }
 
@@ -610,12 +749,12 @@ impl Gfx {
         let bw = (10.0 + 6.5 * n.len() as f32).max(18.0) * k;
         let right = x + look.icon + 4.0 * k;
         let badge = label(crate::ui::color(0xFF000000 | look.badge), 0.0, D2D_RECT_F { left: right - bw, top: y - 4.0 * k, right, bottom: y + 14.0 * k }, 9.0 * k, &n, &self.fonts.small)?;
-        t.closed = Some(self.surface(look, (look.tile_w, look.tile_h), &[(fan, Some((6.0, 1.0, 0.5))), (badge, None), self.name(look, name, look.label)?])?);
+        t.closed = Some(self.surface(look, (look.full_w, look.tile_h), &[(fan, Some((6.0, 1.0, 0.5))), (badge, None), self.name(look, name, look.label)?])?);
 
         let s = look.icon * 0.93;
         let left = x + (look.icon - s) / 2.0;
         let block = label(rgba(1.0, 1.0, 1.0, 0.27), 0.59, D2D_RECT_F { left, top: y + look.icon - s, right: left + s, bottom: y + look.icon }, look.icon * 0.18, glyph, &self.fonts.symbol)?;
-        t.opened = Some(self.surface(look, (look.tile_w, look.tile_h), &[(block, Some((8.0, 1.0, 0.35))), self.name(look, name, look.label)?])?);
+        t.opened = Some(self.surface(look, (look.full_w, look.tile_h), &[(block, Some((8.0, 1.0, 0.35))), self.name(look, name, look.label)?])?);
         Ok(())
     }
 }

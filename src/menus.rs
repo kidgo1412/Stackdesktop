@@ -241,7 +241,8 @@ pub fn tray(hwnd: HWND) {
                 option(l("Bên trái", "Left"), s.align_left, |s| s.align_left = true),
             ]).glyph("\u{E8A0}"));
             v.push(Entry::Sub(l("Cỡ icon", "Icon size").into(), sizes.iter().map(|&(vi, en, px)| option(l(vi, en), s.icon_size == px, move |s| s.icon_size = px)).collect()).glyph("\u{E91B}"));
-            v.push(option(l("Tên file bên phải icon", "Name right of icon"), s.text_right, |s| s.text_right = !s.text_right));
+            let sides = [("Bên trái icon", "Left of the icon", settings::LEFT), ("Bên phải icon", "Right of the icon", settings::RIGHT), ("Bên dưới icon", "Below the icon", settings::BELOW)];
+            v.push(Entry::Sub(l("Vị trí chữ", "Text position").into(), sides.iter().map(|&(vi, en, at)| option(l(vi, en), s.text_side == at, move |s| s.text_side = at)).collect()).glyph("\u{E8D2}"));
             v.push(Entry::Line);
         }
         if s.tray_groups & 2 != 0 {

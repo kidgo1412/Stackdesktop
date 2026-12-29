@@ -73,7 +73,10 @@ macro_rules! settings {
 // Defaults and meaning as in AppSettings.cs.
 settings! {
     align_left "AlignLeft": bool = false,
-    text_right "TextRight": bool = false,
+    text_side "TextSide": i32 = BELOW, // of the icon; older files: see side_of_old
+    edge_gap "EdgeGap": i32 = 16,      // from the icons to the edges of the screen
+    text_gap "TextGap": i32 = 16,           // from the icon to a name beside it
+    text_gap_below "TextGapBelow": i32 = 4, // to a name below it
     icon_size "IconSize": i32 = 48,
     anim_ms "AnimMs": i32 = 250,
     spacing "Spacing": i32 = 0,
@@ -90,6 +93,8 @@ settings! {
     search_actions "SearchActions": i32 = 23,
     search_width "SearchWidth": i32 = 520,
     group_by_date "GroupByDate": bool = false,
+    recent "StackRecent": bool = false,
+    stack_rules "StackRules": String = String::new(), // see rules
     stack_open "StackOpen": i32 = 2,
     panel_over "PanelOver": i32 = 12,
     sort_by "SortBy": i32 = 0,
@@ -115,6 +120,29 @@ settings! {
     badge_color "BadgeColor": String = "#007AFF".into(),
 }
 
+/// Where the name is, seen from its icon (text_side).
+pub const LEFT: i32 = 0;
+pub const RIGHT: i32 = 1;
+pub const BELOW: i32 = 2;
+
+/// Up to 2.3.0 the name's place was in two options.
+fn side_of_old(pairs: &mut Vec<(String, String)>) {
+    let is = |k: &str, v: &str| pairs.iter().any(|p| p.0 == k && p.1 == v);
+    if !pairs.iter().any(|p| p.0 == "TextSide") {
+        let side = if !is("TextRight", "true") { BELOW } else if !is("AlignLeft", "true") && is("EdgeFit", "1") { LEFT } else { RIGHT };
+        pairs.push(("TextSide".into(), side.to_string()));
+    }
+}
+
+pub const MAX_RULES: usize = 20;
+
+/// Name and conditions of a rule as it is typed. None: one of them is missing.
+pub fn rule(line: &str) -> Option<(String, Vec<String>)> {
+    let (name, words) = line.split_once(':')?;
+    let words: Vec<String> = words.split(',').map(|w| w.trim().to_string()).filter(|w| !w.trim_matches('.').is_empty()).collect();
+    (!name.trim().is_empty() && !words.is_empty()).then(|| (name.trim().to_string(), words))
+}
+
 /// Steps of Ctrl + wheel.
 pub const SIZES: [i32; 9] = [24, 32, 40, 48, 56, 64, 72, 80, 96];
 
@@ -124,9 +152,13 @@ impl Settings {
         self.anim_ms = self.anim_ms.clamp(80, 1000);
         self.spacing = self.spacing.clamp(0, 48);
         self.font_size = self.font_size.clamp(12, 16);
-        self.shadow_level = self.shadow_level.clamp(0, 100);
+        self.shadow_level = self.shadow_level.clamp(0, 300);
         self.shadow_blur = self.shadow_blur.clamp(0, 8);
         self.stack_icon = self.stack_icon.clamp(24, 80);
+        self.text_side = self.text_side.clamp(LEFT, BELOW);
+        self.text_gap = self.text_gap.clamp(0, 64);
+        self.text_gap_below = self.text_gap_below.clamp(0, 64);
+        self.edge_gap = self.edge_gap.clamp(0, 200);
         self.icon_frame = self.icon_frame.clamp(0, 3);
         self.search_width = self.search_width.clamp(320, 900);
         self
@@ -134,6 +166,10 @@ impl Settings {
     /// A closed stack shows only its newest icon. Three framed ones on top of each other are a mess.
     pub fn newest_only(&self) -> bool {
         self.one_icon || self.icon_frame != 0
+    }
+    /// The user's own stacks, one per line: "name: word, .ending". A file goes to the first that fits.
+    pub fn rules(&self) -> Vec<(String, Vec<String>)> {
+        self.stack_rules.lines().filter_map(rule).take(MAX_RULES).collect()
     }
     /// 0xRRGGBB of the count badge.
     pub fn badge(&self) -> u32 {
@@ -211,7 +247,9 @@ fn read() -> Option<Vec<(String, String)>> {
 }
 
 pub fn load() {
-    NOW.with(|n| *n.borrow_mut() = Rc::new(Settings::from(&read().unwrap_or_default()).clamped()));
+    let mut pairs = read().unwrap_or_default();
+    side_of_old(&mut pairs);
+    NOW.with(|n| *n.borrow_mut() = Rc::new(Settings::from(&pairs).clamped()));
 }
 
 /// Main thread only.
@@ -266,9 +304,25 @@ mod tests {
     }
 
     #[test]
+    fn old_place_of_the_name() {
+        let side = |text: &str| {
+            let mut p = parse(text).unwrap();
+            side_of_old(&mut p);
+            Settings::from(&p).text_side
+        };
+        assert_eq!(side("{}"), BELOW);
+        assert_eq!(side("{\"TextRight\": false, \"EdgeFit\": 1}"), BELOW);
+        assert_eq!(side("{\"TextRight\": true}"), RIGHT);
+        assert_eq!(side("{\"TextRight\": true, \"EdgeFit\": 1}"), LEFT);
+        assert_eq!(side("{\"TextRight\": true, \"EdgeFit\": 2}"), RIGHT);
+        assert_eq!(side("{\"TextRight\": true, \"EdgeFit\": 1, \"AlignLeft\": true}"), RIGHT);
+        assert_eq!(side("{\"TextRight\": true, \"TextSide\": 0}"), LEFT);
+    }
+
+    #[test]
     fn users_look_is_what_it_was() {
         let mut s = Settings::from(&[]);
-        (s.text_right, s.icon_size, s.font_size, s.spacing) = (true, 40, 14, 16);
+        (s.text_side, s.icon_size, s.font_size, s.spacing) = (RIGHT, 40, 14, 16);
         let l = crate::gfx::Look::new(1.0, &s);
         assert_eq!((l.icon, l.tile_w, l.tile_h, l.cell_w, l.cell_h), (40.0, 202.0, 58.0, 226.0, 74.0));
     }

@@ -1,6 +1,6 @@
 //! The Settings window (SettingsWindow.cs of the WPF version), with the options this program has.
 //! What a control does runs outside the borrow of OPEN: settings::update comes back here through refresh().
-use crate::{bag, links, menus, rename, report, settings, settings::Settings, shell::{self, Pixels}, taskbar, ui, ui::{entry, r, At, Entry, Paint, Surface, R}};
+use crate::{bag, gfx::Look, links, menus, rename, report, settings, settings::Settings, shell::{self, Pixels}, taskbar, ui, ui::{entry, r, At, Entry, Paint, Surface, R}};
 use std::{
     cell::RefCell,
     os::windows::process::CommandExt,
@@ -32,6 +32,7 @@ const NAV: f32 = 200.0;
 const TOP: f32 = 64.0; // the page's title
 const CARD: f32 = 62.0;
 const TRACK: f32 = 180.0;
+const PREVIEW: f32 = 320.0; // least width of the picture beside the Desktop page
 const GUIDE: f32 = 180.0; // left column of the About page
 
 type Set<T> = Rc<dyn Fn(&mut Settings, T)>;
@@ -64,6 +65,7 @@ struct Prefs {
     scroll: f32,
     hover: Option<(usize, usize)>, // row, control; row NAV_ROW: a page
     pressed: Option<(usize, usize)>,
+    typing: bool, // the press was on the number of a slider
     grab: Option<(f32, f32)>, // the scrollbar is held: mouse and scroll at the start
 }
 const NAV_ROW: usize = usize::MAX;
@@ -132,7 +134,7 @@ fn start() -> Result<()> {
         }
         SetWindowPos(hwnd, None, (work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2, w, h, SWP_NOZORDER | SWP_NOACTIVATE)?;
     }
-    let p = Prefs { hwnd, surface: Surface::new(hwnd)?, page: 0, rows: vec![], autostart: autostart(), scroll: 0.0, hover: None, pressed: None, grab: None };
+    let p = Prefs { hwnd, surface: Surface::new(hwnd)?, page: 0, rows: vec![], autostart: autostart(), scroll: 0.0, hover: None, pressed: None, typing: false, grab: None };
     OPEN.with(|o| *o.borrow_mut() = Some(p));
     Ok(())
 }
@@ -238,12 +240,17 @@ impl Prefs {
                 v.push(head(l("Bố cục", "Layout")));
                 v.push(card("\u{E8E3}", l("Vị trí icon", "Icon position"), l("Xếp icon từ bên trái hoặc bên phải màn hình", "Line the icons up from the left or the right"),
                     vec![choice(&[l("Bên trái", "Left"), l("Bên phải", "Right")], !s.align_left as usize, |s, i| s.align_left = i == 0)]));
-                v.push(card("\u{E8D2}", l("Vị trí chữ", "Text position"), "", vec![choice(&[l("Dưới icon", "Below the icon"), l("Bên phải icon", "Beside the icon")], s.text_right as usize, |s, i| s.text_right = i == 1)]));
+                v.push(card("\u{E8D2}", l("Vị trí chữ", "Text position"), l("Tên file nằm ở phía nào của icon", "The side of the icon the name is on"),
+                    vec![choice(&[l("Bên trái icon", "Left of the icon"), l("Bên phải icon", "Right of the icon"), l("Bên dưới icon", "Below the icon")], s.text_side as usize, |s, i| s.text_side = i as i32)]));
                 v.push(card("\u{E740}", l("Cỡ icon", "Icon size"), l("Ctrl + lăn chuột trên desktop cũng đổi được", "Ctrl + scroll on the desktop changes it too"),
                     vec![choice(&small, nearest(&LEVELS, s.icon_size), |s, i| s.icon_size = LEVELS[i])]));
                 v.push(card("\u{E91B}", l("Khung icon", "Icon frame"), l("Mọi icon cùng một hình bo góc; trắng và đen hơi trong", "Every icon in the same rounded shape; white and black are slightly see-through"),
                     vec![choice(&[l("Không", "None"), l("Trắng", "White"), l("Đen", "Black"), l("Màu", "Colour")], s.icon_frame as usize, |s, i| s.icon_frame = i as i32)]));
-                v.push(card("\u{E9E9}", l("Khoảng cách", "Spacing"), l("Khoảng trống thêm giữa các icon", "Extra room between the icons"), vec![slide(0, 48, 4, s.spacing, " px", |s, v| s.spacing = v)]));
+                v.push(head(l("Khoảng cách", "Spacing")));
+                v.push(card("\u{E9E9}", l("Giữa các icon", "Between icons"), l("Khoảng trống thêm giữa icon này với icon kia", "Extra room between one icon and the next"), vec![slide(0, 48, 4, s.spacing, " px", |s, v| s.spacing = v)]));
+                let gap = if s.text_side == settings::BELOW { slide(0, 64, 1, s.text_gap_below, " px", |s, v| s.text_gap_below = v) } else { slide(0, 64, 1, s.text_gap, " px", |s, v| s.text_gap = v) };
+                v.push(card("\u{E8D2}", l("Giữa icon và chữ", "Between icon and text"), l("Từ icon đến tên của chính nó", "From an icon to its own name"), vec![gap]));
+                v.push(card("\u{E8E4}", l("Từ icon đến mép màn hình", "From icons to screen edge"), l("Từ cả cụm icon (gồm chữ) đến mép bên, mép trên và dưới", "From the icons and their names to the side, top and bottom edges"), vec![slide(0, 200, 4, s.edge_gap, " px", |s, v| s.edge_gap = v)]));
                 v.push(head(l("Chữ và badge", "Text and badges")));
                 let font = s.text_font.clone();
                 v.push(card("\u{E8D2}", l("Font chữ", "Text font"), l("Nên chọn font có dấu tiếng Việt, như Segoe UI, Arial, Tahoma", "Pick a font with Vietnamese accents, e.g. Segoe UI, Arial, Tahoma"),
@@ -254,7 +261,7 @@ impl Prefs {
                         all
                     }))]));
                 v.push(card("\u{E8E9}", l("Cỡ chữ", "Text size"), "", vec![choice(&small[1..], ((s.font_size - 12) / 2) as usize, |s, i| s.font_size = 12 + i as i32 * 2)]));
-                v.push(card("\u{E706}", l("Độ đậm bóng chữ", "Text shadow"), l("0% là không có bóng", "0% means no shadow"), vec![slide(0, 100, 5, s.shadow_level, "%", |s, v| s.shadow_level = v)]));
+                v.push(card("\u{E706}", l("Độ đậm bóng chữ", "Text shadow"), l("0% là không có bóng", "0% means no shadow"), vec![slide(0, 300, 5, s.shadow_level, "%", |s, v| s.shadow_level = v)]));
                 v.push(card("\u{E706}", l("Độ nhòe bóng chữ", "Text shadow softness"), l("0 px là bóng sắc nét", "0 px gives a sharp shadow"), vec![slide(0, 8, 1, s.shadow_blur, " px", |s, v| s.shadow_blur = v)]));
                 let mut c = vec![choice(&[l("Theo Windows", "Windows accent"), l("Tự chọn", "Custom")], !s.badge_accent as usize, |s, i| s.badge_accent = i == 0)];
                 if !s.badge_accent {
@@ -263,6 +270,7 @@ impl Prefs {
                 v.push(card("\u{E790}", l("Màu badge số lượng", "Count badge colour"), "", c));
                 v.push(head("Stacks"));
                 v.push(card("\u{F168}", l("Nhóm theo", "Group by"), "", vec![choice(&[l("Loại file", "Kind"), l("Ngày sửa", "Date modified")], s.group_by_date as usize, |s, i| s.group_by_date = i == 1)]));
+                v.push(card("\u{E823}", l("Stack \"Mới gần đây\"", "\"Recent\" stack"), l("Đứng đầu, gom file thêm hoặc sửa trong hôm nay", "Comes first and holds the files added or changed today"), vec![toggle(s.recent, |s, on| s.recent = on)]));
                 v.push(card("\u{E8CB}", l("Sắp xếp theo", "Sort by"), "", sorted(s.sort_by, s.sort_desc, false, |s, by, down| (s.sort_by, s.sort_desc) = (by, down))));
                 v.push(if s.icon_frame == 0 {
                     card("\u{E8B9}", l("Icon của stack", "Stack icon"), "", vec![choice(&[l("3 icon", "Three icons"), l("1 icon mới nhất", "Newest icon only")], s.one_icon as usize, |s, i| s.one_icon = i == 1)])
@@ -273,6 +281,19 @@ impl Prefs {
                     vec![choice(&[l("Xoè ra", "Spread"), l("Bảng", "Panel"), l("Tự động", "Auto")], s.stack_open as usize, |s, i| s.stack_open = i as i32)]));
                 if s.stack_open == 2 {
                     v.push(card("\u{E8CB}", l("Bảng khi stack có hơn", "Panel when a stack has more than"), "", vec![slide(4, 50, 1, s.panel_over, l(" mục", " items"), |s, v| s.panel_over = v)]));
+                }
+                v.push(head(l("Stack theo quy tắc", "Stacks by rule")));
+                v.push(Row::Note(l("Viết: Tên stack: từ trong tên file, .đuôi file. Ví dụ: Báo cáo: BCTC, báo cáo, .pptx. Khớp một điều kiện là đủ; quy tắc ở trên được xét trước. Không phân biệt hoa thường và dấu.",
+                    "Write: Stack name: word in the file name, .ending. For example: Reports: Q4, report, .pptx. One match is enough; upper rules come first. Case and accents do not matter.").into()));
+                let rules: Vec<String> = s.stack_rules.lines().map(String::from).collect();
+                for (i, (name, words)) in s.rules().into_iter().enumerate() {
+                    let row = v.len();
+                    let rules = rules.clone();
+                    v.push(card("\u{E8EC}", &name, &words.join(", "), vec![Ctl::Choice(l("Tuỳ chọn", "Options").into(), Rc::new(move || rule_menu(&rules, i, row)))]));
+                }
+                if rules.len() < settings::MAX_RULES {
+                    let (row, n) = (v.len(), rules.len());
+                    v.push(card("\u{E710}", l("Thêm quy tắc", "Add a rule"), "", vec![Ctl::Button(l("Thêm", "Add").into(), Rc::new(move || edit_rule(n, row)))]));
                 }
                 v.push(head(l("Khác", "Other")));
                 v.push(card("\u{E74D}", l("Hiện Thùng rác", "Show Recycle Bin"), "", vec![toggle(s.show_bin, |s, on| s.show_bin = on)]));
@@ -449,6 +470,64 @@ fn told(done: Result<()>) {
     refresh();
 }
 
+fn set_rules(rules: Vec<String>) {
+    settings::update(|s| s.stack_rules = rules.join("\n"));
+}
+
+fn rule_menu(rules: &[String], i: usize, row: usize) -> Vec<Entry> {
+    let l = settings::l;
+    let changed = |f: fn(&mut Vec<String>, usize)| { let mut v = rules.to_vec(); move || { f(&mut v, i); set_rules(v) } };
+    let mut v = vec![entry(l("Sửa…", "Edit…"), false, move || edit_rule(i, row))];
+    if i > 0 {
+        v.push(entry(l("Chuyển lên", "Move up"), false, changed(|v, i| v.swap(i, i - 1))));
+    }
+    if i + 1 < rules.len() {
+        v.push(entry(l("Chuyển xuống", "Move down"), false, changed(|v, i| v.swap(i, i + 1))));
+    }
+    v.push(Entry::Line);
+    v.push(entry(l("Xoá quy tắc", "Delete rule"), false, changed(|v, i| _ = v.remove(i))));
+    v
+}
+
+/// A text box over a card; i: the rule, or one past the last for a new one.
+fn edit_rule(i: usize, row: usize) {
+    let Some((at, w, k)) = on(|p| {
+        let (c, k) = (p.places()[row], ui::scale(p.hwnd));
+        let mut at = POINT { x: ((c.x + 52.0) * k) as i32, y: ((c.y + c.h / 2.0) * k) as i32 };
+        let _ = unsafe { ClientToScreen(p.hwnd, &mut at) };
+        Ok(Some((at, ((c.w - 200.0) * k) as i32, k)))
+    }) else { return };
+    let old = settings::get().stack_rules.lines().nth(i).map_or(settings::l("Tên stack: từ khoá, .đuôi", "Stack name: word, .ending").into(), String::from);
+    rename::start(at.x, at.y, w, k, &old.clone(), old.encode_utf16().count(), move |new| {
+        let Some(new) = new.filter(|n| *n != old && !n.is_empty()) else { return };
+        if settings::rule(&new).is_none() {
+            return menus::tell(settings::l("Quy tắc cần có tên stack, dấu hai chấm và ít nhất một điều kiện.\nVí dụ: Báo cáo: BCTC, .pptx", "A rule needs a stack name, a colon and at least one condition.\nFor example: Reports: Q4, .pptx"));
+        }
+        let mut v: Vec<String> = settings::get().stack_rules.lines().map(String::from).collect();
+        if i < v.len() { v[i] = new } else { v.push(new) }
+        set_rules(v);
+    });
+}
+
+/// A text box over the number of a slider.
+fn type_number(at: (usize, usize)) {
+    let Some((p, w, k, now, min, max, set)) = on(|p| {
+        let Some(Ctl::Slide { min, max, now, set, .. }) = p.ctl(at) else { return Ok(None) };
+        let Row::Card { ctls, .. } = &p.rows[at.0] else { return Ok(None) };
+        let (b, k) = (number(ctl_places(p.places()[at.0], ctls)[at.1]), ui::scale(p.hwnd));
+        let mut spot = POINT { x: (b.x * k) as i32, y: ((b.y + b.h / 2.0) * k) as i32 };
+        let _ = unsafe { ClientToScreen(p.hwnd, &mut spot) };
+        Ok(Some((spot, (b.w * k) as i32, k, now, min, max, set)))
+    }) else { return };
+    let old = now.to_string();
+    rename::start(p.x, p.y, w, k, &old, old.len(), move |new| {
+        let digits: String = new.unwrap_or_default().chars().filter(char::is_ascii_digit).take(6).collect();
+        if let Some(v) = digits.parse::<i32>().ok().map(|v| v.clamp(min, max)).filter(|v| *v != now) {
+            settings::update(|s| set(s, v));
+        }
+    });
+}
+
 fn new_icon(link: &links::Link) {
     if let Some(f) = pick(false) {
         told(links::change_icon(link, Some(&f), None));
@@ -572,6 +651,11 @@ fn track(b: R) -> R {
     r(b.x + 8.0, b.y, TRACK - 16.0, b.h)
 }
 
+/// The number beside a slider; a click on it lets you type.
+fn number(b: R) -> R {
+    r(b.x + TRACK + 6.0, b.y + 2.0, 64.0, b.h - 4.0)
+}
+
 impl Prefs {
     fn size(&self) -> (f32, f32) {
         let mut b = RECT::default();
@@ -585,10 +669,24 @@ impl Prefs {
         r(NAV, TOP, (w - NAV).max(0.0), (h - TOP).max(0.0))
     }
 
+    /// Left end and width of the rows, and the place of the preview: only where the Desktop page leaves room for it.
+    fn columns(&self) -> (f32, f32, Option<R>) {
+        let v = self.view();
+        let room = v.w - 40.0;
+        if self.page == DESKTOP && room >= 660.0 + 24.0 + PREVIEW {
+            let side = (room * 0.36).clamp(PREVIEW, room - 24.0 - 660.0).min(900.0);
+            let w = (room - 24.0 - side).min(900.0);
+            let x = v.x + 16.0 + (room - w - 24.0 - side) / 2.0;
+            return (x, w, Some(r(x + w + 24.0, v.y + 40.0, side, (v.h - 64.0).min(side))));
+        }
+        let w = room.clamp(100.0, 900.0);
+        (v.x + 16.0 + ((room - w) / 2.0).max(0.0), w, None)
+    }
+
     /// Where each row is, scrolled.
     fn places(&self) -> Vec<R> {
         let v = self.view();
-        let (x, w) = (v.x + 16.0, (v.w - 40.0).clamp(100.0, 900.0));
+        let (x, w, _) = self.columns();
         let mut y = v.y - self.scroll;
         self.rows.iter().map(|row| {
             let h = match row {
@@ -630,6 +728,12 @@ impl Prefs {
         })
     }
 
+    fn on_number(&self, at: Option<(usize, usize)>, x: f32, y: f32) -> bool {
+        let Some(at) = at else { return false };
+        let (Some(Ctl::Slide { .. }), Some(Row::Card { ctls, .. })) = (self.ctl(at), self.rows.get(at.0)) else { return false };
+        number(ctl_places(self.places()[at.0], ctls)[at.1]).has((x, y))
+    }
+
     fn ctl(&self, at: (usize, usize)) -> Option<Ctl> {
         match self.rows.get(at.0) {
             Some(Row::Card { ctls, .. }) => ctls.get(at.1).cloned(),
@@ -646,7 +750,7 @@ impl Prefs {
         let accent = ui::accent();
         let (ink, card, edge, hover) = if light { (0xFF1A1A1Au32, 0xB3FFFFFF, 0x0F000000, 0x0A000000) } else { (0xFFFFFFFFu32, 0x0DFFFFFF, 0x19000000, 0x0FFFFFFF) };
         let dim = ink & 0xFFFFFF | 0x9A000000;
-        let (view, places, thumb) = (self.view(), self.places(), self.thumb());
+        let (view, places, thumb, (left, _, preview)) = (self.view(), self.places(), self.thumb(), self.columns());
         let (rows, over, page) = (&self.rows, self.hover, self.page);
         self.surface.paint(w, h, |p| {
             for (i, (glyph, name)) in pages().iter().enumerate() {
@@ -660,7 +764,7 @@ impl Prefs {
                 p.glyph(glyph, r(b.x + 10.0, b.y, 24.0, b.h), 16.0, ink)?;
                 p.line(name, r(b.x + 44.0, b.y, b.w - 48.0, b.h), 14.0, false, At::Left, ink, &[])?;
             }
-            p.line(pages()[page].1, r(NAV + 18.0, 8.0, w - NAV - 30.0, 44.0), 26.0, true, At::Left, ink, &[])?;
+            p.line(pages()[page].1, r(left + 2.0, 8.0, w - left - 14.0, 44.0), 26.0, true, At::Left, ink, &[])?;
             p.clip(view, || {
                 for (i, (row, at)) in rows.iter().zip(&places).enumerate() {
                     if at.y > view.y + view.h || at.y + at.h < view.y {
@@ -698,12 +802,51 @@ impl Prefs {
                 }
                 Ok(())
             })?;
+            if let Some(b) = preview.filter(|b| b.h > 100.0) {
+                p.line(settings::l("Xem trước", "Preview"), r(b.x + 2.0, view.y + 8.0, b.w, 32.0), 14.0, true, At::Left, ink, &[])?;
+                p.clip(b, || desktop_picture(p, b))?;
+                p.border(b, 5.0, edge, 1.0)?;
+            }
             if let Some(t) = thumb {
                 p.fill(t, 3.0, if light { 0x55000000 } else { 0x66FFFFFF })?;
             }
             Ok(())
         })
     }
+}
+
+/// The corner of the screen the icons start from, at 70%, with sample files placed as on the desktop.
+fn desktop_picture(p: &Paint, b: R) -> Result<()> {
+    const K: f32 = 0.7;
+    let s = settings::get();
+    let l = settings::l;
+    let files = [
+        ("\u{E8B7}", 0xFFE0A030, l("Thư mục", "Folders")), ("\u{E8A5}", 0xFF3F7FD0, l("Tài liệu", "Documents")), ("\u{E8B9}", 0xFF3FA66B, l("Hình ảnh", "Pictures")),
+        ("\u{E8A5}", 0xFF3F7FD0, l("Báo cáo T12.docx", "Year report.docx")), ("\u{E8D6}", 0xFFC0507A, l("Nhạc.mp3", "Song.mp3")), ("\u{E8A5}", 0xFF3F7FD0, l("Ghi chú.txt", "Notes.txt")),
+    ];
+    let mut look = Look::new(K, &s);
+    let size = s.font_size as f32 * K;
+    let wide = |t: &str| ui::measure(t, size, false, 1000.0).0;
+    if look.snug {
+        look.narrow(files.iter().map(|f| wide(f.2)).fold(0.0, f32::max));
+    }
+    p.fill(b, 5.0, 0xFF2B4A6F)?;
+    let short: Vec<bool> = files.iter().map(|f| ui::measure(f.2, size, false, look.label.2).1 < size * 2.0).cycle().take(100).collect();
+    for (n, (col, y)) in look.flow(b.h, &short).into_iter().enumerate().take_while(|s| s.1.0 < look.cols(b.w).min(2)) {
+        let (glyph, color, name) = files[n % files.len()];
+        let (x, y) = (b.x + look.left_of(col as f32, b.w) - look.trim(), b.y + y);
+        let icon = r(x + look.icon_at.0, y + look.icon_at.1, look.icon, look.icon);
+        p.fill(icon, look.icon * 0.2, color)?;
+        p.glyph(glyph, icon, look.icon * 0.55, 0xFFFFFFFF)?;
+        let (lx, ly, lw, lh) = look.label;
+        if s.text_side == settings::BELOW {
+            p.block(name, r(x + lx, y + ly, lw, lh), size, At::Middle, 0xFFFFFFFF)?;
+        } else {
+            let w = (wide(name) + 1.0).min(lw);
+            p.line(name, r(if look.mirror { x + lx + lw - w } else { x + lx }, y + ly, w, lh), size, false, At::Left, 0xFFFFFFFF, &[])?;
+        }
+    }
+    Ok(())
 }
 
 fn nav(i: usize) -> R {
@@ -758,7 +901,10 @@ fn draw(p: &Paint, c: &Ctl, b: R, over: bool, light: bool, accent: u32, ink: u32
             p.border(r(x - 10.0, y - 10.0, 20.0, 20.0), 10.0, line, 1.0)?;
             let d = if over { 7.0 } else { 5.0 };
             p.fill(r(x - d, y - d, 2.0 * d, 2.0 * d), d, accent)?;
-            p.line(&format!("{now}{unit}"), r(b.x + TRACK + 6.0, b.y, 64.0, b.h), 13.0, false, At::Middle, ink, &[])
+            let n = number(b);
+            p.fill(n, 4.0, face)?;
+            p.border(n, 4.0, line, 1.0)?;
+            p.line(&format!("{now}{unit}"), n, 13.0, false, At::Middle, ink, &[])
         }
     }
 }
@@ -770,6 +916,9 @@ fn slide_to(x: f32) {
     let Some((set, v)) = on(|p| {
         let Some((at, Ctl::Slide { min, max, step, now, set, .. })) = p.pressed.and_then(|at| Some((at, p.ctl(at)?))) else { return Ok(None) };
         let Row::Card { ctls, .. } = &p.rows[at.0] else { return Ok(None) };
+        if p.typing {
+            return Ok(None);
+        }
         let t = track(ctl_places(p.places()[at.0], ctls)[at.1]);
         let part = ((x - t.x) / t.w).clamp(0.0, 1.0) * (max - min) as f32;
         let v = (min + (part / step as f32).round() as i32 * step).min(max);
@@ -794,7 +943,9 @@ fn click(x: f32, y: f32) {
         let _ = unsafe { ClientToScreen(p.hwnd, &mut below) };
         Ok(Some((at, p.ctl(at), p.hwnd.0 as isize, below)))
     }) else { return };
-    let _ = at;
+    if on(|p| Ok(std::mem::take(&mut p.typing) && p.on_number(Some(at), x, y))) {
+        return type_number(at);
+    }
     match c {
         Some(Ctl::Toggle(_, run) | Ctl::Button(_, run)) => run(),
         Some(Ctl::Choice(_, list)) => ui::menu(HWND(hwnd as _), below, list()),
@@ -829,6 +980,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             on(|p| {
                 p.grab = p.thumb().filter(|t| t.inset(-4.0, 0.0).has((x, y))).map(|_| (y, p.scroll));
                 p.pressed = p.zone(x, y).filter(|_| p.grab.is_none());
+                p.typing = p.on_number(p.pressed, x, y);
                 Ok(())
             });
             SetCapture(hwnd);
@@ -882,17 +1034,17 @@ pub fn window() -> Option<HWND> {
     OPEN.with(|o| o.borrow().as_ref().map(|p| p.hwnd))
 }
 
-/// For --check: the middle of a page's first control of a kind, in pixels ("toggle", "slide").
+/// For --check: the middle of a page's first visible control of a kind, in pixels ("toggle", "slide").
 pub fn find(kind: &str) -> Option<(i32, i32)> {
     OPEN.with(|o| {
         let o = o.borrow();
         let p = o.as_ref()?;
         let k = ui::scale(p.hwnd);
-        p.rows.iter().zip(p.places()).find_map(|(row, at)| {
+        p.rows.iter().zip(p.places()).filter(|(_, at)| p.view().has((at.x, at.y + at.h / 2.0))).find_map(|(row, at)| {
             let Row::Card { ctls, .. } = row else { return None };
-            let n = ctls.iter().position(|c| matches!((kind, c), ("toggle", Ctl::Toggle(..)) | ("slide", Ctl::Slide { .. })))?;
+            let n = ctls.iter().position(|c| matches!((kind, c), ("toggle", Ctl::Toggle(..)) | ("slide" | "number", Ctl::Slide { .. }) | ("button", Ctl::Button(..))))?;
             let b = ctl_places(at, ctls)[n];
-            Some((((b.x + if kind == "slide" { TRACK / 2.0 } else { b.w / 2.0 }) * k) as i32, ((b.y + b.h / 2.0) * k) as i32))
+            Some((((b.x + if kind == "slide" { TRACK / 2.0 } else if kind == "number" { TRACK + 38.0 } else { b.w / 2.0 }) * k) as i32, ((b.y + b.h / 2.0) * k) as i32))
         })
     })
 }

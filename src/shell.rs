@@ -21,9 +21,48 @@ pub const KINDS: [(&str, &str, &str); 17] = [
     ("Hôm nay", "Today", "\u{E787}"), ("Hôm qua", "Yesterday", "\u{E787}"), ("7 ngày qua", "Previous 7 days", "\u{E787}"), ("30 ngày qua", "Previous 30 days", "\u{E787}"), ("Cũ hơn", "Earlier", "\u{E787}"),
 ];
 
-pub fn kind_name(kind: usize) -> &'static str {
-    let (vi, en, _) = KINDS[kind];
-    if crate::settings::get().english { en } else { vi }
+/// Stacks: one per kind, the one of today's files, then the user's own rules.
+pub const RECENT: usize = KINDS.len();
+const RULES: usize = RECENT + 1;
+pub const STACKS: usize = RULES + crate::settings::MAX_RULES;
+
+/// The stacks in screen order.
+pub fn order() -> impl Iterator<Item = usize> {
+    (RECENT..STACKS).chain(0..RECENT)
+}
+
+/// Name of a stack.
+pub fn kind_name(k: usize) -> String {
+    let s = crate::settings::get();
+    match k {
+        RECENT => s.l("Mới gần đây", "Recent").into(),
+        RULES.. => s.rules().get(k - RULES).map(|r| r.0.clone()).unwrap_or_default(),
+        _ => s.l(KINDS[k].0, KINDS[k].1).into(),
+    }
+}
+
+pub fn kind_glyph(k: usize) -> &'static str {
+    match k {
+        RECENT => "\u{E823}",
+        RULES.. => "\u{E8EC}",
+        _ => KINDS[k].2,
+    }
+}
+
+/// A new day has begun since the last call.
+pub fn new_day() -> bool {
+    thread_local!(static LAST: std::cell::Cell<i64> = const { std::cell::Cell::new(0) });
+    let today = day(now());
+    ![0, today].contains(&LAST.replace(today))
+}
+
+/// The first rule that takes this file: a word is in its name, or it has this ending.
+fn by_rule(i: &Item, rules: &[(String, Vec<String>)]) -> Option<usize> {
+    let end = if i.dir() { String::new() } else { i.path.extension().unwrap_or_default().to_string_lossy().to_lowercase() };
+    rules.iter().position(|r| r.1.iter().any(|w| match w.strip_prefix('.') {
+        Some(e) => end == e.to_lowercase(),
+        None => crate::search::find(&i.name, w).is_some(),
+    }))
 }
 
 /// A file time (100 ns, UTC) as local days.
@@ -87,6 +126,7 @@ pub struct Item {
     pub path: PathBuf,
     pub name: String,
     pub kind: usize,
+    pub group: usize, // its stack on the desktop
     pub stamp: u64, // last write
     pub created: u64,
     pub size: u64,
@@ -99,12 +139,12 @@ impl Item {
         use std::os::windows::fs::MetadataExt;
         let kind = kind_of(&path);
         let name = if kind == 1 { path.file_stem() } else { path.file_name() };
-        Item { name: name.unwrap_or(path.as_os_str()).to_string_lossy().into_owned(), kind, stamp: m.last_write_time(), created: m.creation_time(), size: m.file_size(), gone: false, pinned: false, path }
+        Item { name: name.unwrap_or(path.as_os_str()).to_string_lossy().into_owned(), kind, group: kind, stamp: m.last_write_time(), created: m.creation_time(), size: m.file_size(), gone: false, pinned: false, path }
     }
     pub fn of(path: PathBuf) -> Item {
         match std::fs::metadata(&path) {
             Ok(m) => Item::new(path, &m),
-            Err(_) => Item { name: path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(), kind: 11, stamp: 0, created: 0, size: 0, gone: true, pinned: false, path },
+            Err(_) => Item { name: path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(), kind: 11, group: 11, stamp: 0, created: 0, size: 0, gone: true, pinned: false, path },
         }
     }
     pub fn dir(&self) -> bool {
@@ -162,9 +202,17 @@ pub fn items(dirs: &[PathBuf]) -> Option<Vec<Item>> {
 pub fn desktop_items(dirs: &[PathBuf]) -> Option<Vec<Item>> {
     let s = crate::settings::get();
     let mut v = items(dirs)?;
-    if s.group_by_date {
-        let today = day(now());
-        v.iter_mut().for_each(|i| i.kind = by_date(i.kind, i.stamp, today));
+    let (today, rules) = (day(now()), s.rules());
+    for i in &mut v {
+        i.group = if s.recent && i.kind > 1 && day(i.stamp.max(i.created)) >= today {
+            RECENT
+        } else if let Some(r) = by_rule(i, &rules) {
+            RULES + r
+        } else if s.group_by_date {
+            by_date(i.kind, i.stamp, today)
+        } else {
+            i.kind
+        };
     }
     sort(&mut v, s.sort_by, s.sort_desc);
     crate::pins::first(&mut v);
@@ -564,4 +612,24 @@ pub fn memory_mb() -> (f64, f64) {
 /// Can be a file's name.
 pub fn good_name(n: &str) -> bool {
     !n.trim_matches(['.', ' ']).is_empty() && !n.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_pick_the_first_that_fits() {
+        let mut s = (*crate::settings::get()).clone();
+        s.stack_rules = "Báo cáo: BCTC, bao cao\nno condition:\nCode: .abap, .SQL".into();
+        let rules = s.rules();
+        assert_eq!(rules.len(), 2);
+        let of = |name: &str, kind| by_rule(&Item { kind, name: name.into(), ..Item::of(name.into()) }, &rules);
+        assert_eq!(of("bctc Q4.xlsx", 5), Some(0));
+        assert_eq!(of("Báo cáo tháng.docx", 3), Some(0));
+        assert_eq!(of("BCTC.abap", 10), Some(0));
+        assert_eq!(of("zfi.sql", 10), Some(1));
+        assert_eq!(of("old.abap", 0), None); // a folder has no ending
+        assert_eq!(of("abap.txt", 3), None);
+    }
 }

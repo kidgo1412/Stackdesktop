@@ -294,7 +294,8 @@ impl Search {
         let fits = |i: &Item| {
             kinds.iter().all(|k| {
                 let (k, (vi, en, _)) = (&k[1..], shell::KINDS[i.kind]);
-                i.path.extension().is_some_and(|e| e.to_string_lossy().to_lowercase().starts_with(&k.to_lowercase())) || find(vi, k).is_some() || find(en, k).is_some()
+                let stack = shell::kind_name(i.group);
+                i.path.extension().is_some_and(|e| e.to_string_lossy().to_lowercase().starts_with(&k.to_lowercase())) || find(&stack, k).is_some() || find(vi, k).is_some() || find(en, k).is_some()
             }) && self.terms.iter().all(|t| find(&i.name, t).is_some())
         };
         let mut found: Vec<(Item, bool)> = if self.recent {
@@ -397,7 +398,7 @@ impl Search {
         let rows: Vec<_> = if self.shows_list() { first..end } else { 0..0 }
             .map(|i| {
                 let (item, inside) = &self.items[i];
-                let mut note = shell::kind_name(item.kind).to_string();
+                let mut note = shell::kind_name(item.group);
                 if self.recent {
                     note += &format!("  ·  {}", shell::when(item.stamp));
                 } else if *inside {

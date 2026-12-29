@@ -21,7 +21,8 @@ Windows 11, 64-bit. Nothing else to install. The programs are not signed, so Sma
 ## Features
 
 **Desktop stacks**
-- Files group by kind or date. Click a stack to open it; a big one opens as a panel beside it.
+- Files group by kind, by date or by your own rules (words in the name, file endings). A Recent stack can hold today's files. Click a stack to open it; a big one opens as a panel beside it.
+- Icons on the left or right of the screen, names left of, right of or below them, and every distance can be set.
 - Multi-select, drag and drop, rename (F2), cut / copy / paste, delete, arrow keys, Recycle Bin tile.
 - Pin files to the start of their stack.
 - Icon frame: every icon in the same rounded shape, white, black or in its own colour.
@@ -51,6 +52,8 @@ copy target\release\stacks-rust.exe, target\release\DesktopStacksOpen.exe dist
 ```
 
 `install.ps1` copies the two programs to `%LOCALAPPDATA%\Programs\DesktopStacks` and starts them. Exit the WPF version first if it is running. Settings, bags and taskbar stacks of the WPF version are kept and used.
+
+To remove the app: Windows Settings > Apps > Installed apps > Desktop Stacks > Uninstall, or run `uninstall.ps1`. It asks before it removes your settings. The entry in Windows Settings is there only after `install.ps1`.
 
 ## Notes
 

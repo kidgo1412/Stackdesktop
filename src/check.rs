@@ -95,7 +95,7 @@ pub fn run(hwnd: HWND, dir: PathBuf, target: IDropTarget, clipboard: bool) -> Re
 
     let c = id("c.txt");
     with(|a| {
-        let kind = a.files.iter().find(|f| Some(f.id) == c).map_or(0, |f| f.item.kind);
+        let kind = a.files.iter().find(|f| Some(f.id) == c).map_or(0, |f| f.item.group);
         if a.stacks[kind].tile.is_some() { a.toggle(kind) } else { Ok(()) } // inside a closed stack it cannot be renamed
     });
     with(|a| Ok(a.select_only(c)));
@@ -321,7 +321,7 @@ pub fn menus(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
     drop(g);
     let id = with(|a| {
         let i = a.files.iter().position(|f| f.item.name == "c.txt").unwrap_or(0);
-        let k = a.files[i].item.kind;
+        let k = a.files[i].item.group;
         if a.stacks[k].tile.is_some() && !a.stacks[k].open { a.toggle(k)? }
         Ok(a.files[i].id)
     });
@@ -476,9 +476,9 @@ pub fn names(hwnd: HWND, shots: PathBuf) -> Result<()> {
     use crate::settings;
     pump(1000);
     for right in [true, false] {
-        settings::update(|s| (s.text_right, s.align_left, s.stack_open, s.icon_frame) = (right, true, 0, 0));
+        settings::update(|s| (s.text_side, s.align_left, s.stack_open, s.icon_frame) = (if right { settings::RIGHT } else { settings::BELOW }, true, 0, 0));
         pump(500);
-        let long = |a: &mut crate::App| a.files.iter().max_by_key(|f| f.item.name.len()).map(|f| (f.id, f.item.kind));
+        let long = |a: &mut crate::App| a.files.iter().max_by_key(|f| f.item.name.len()).map(|f| (f.id, f.item.group));
         let (id, k) = with(|a| Ok(long(a))).unwrap_or_default();
         with(|a| if a.stacks[k].open || a.stacks[k].tile.is_none() { Ok(()) } else { a.toggle(k) });
         pump(700);
@@ -497,6 +497,213 @@ pub fn names(hwnd: HWND, shots: PathBuf) -> Result<()> {
         with(|a| { a.select_only(short); a.paint() });
         say("none for a short name", with(|a| Ok(a.full.is_none())));
     }
+
+    // Every side of the screen with every place of the name: the edge distance is what was asked for.
+    for (left, side) in [(true, 0), (true, 1), (true, 2), (false, 0), (false, 1), (false, 2)] {
+        for (edge, gap) in [(0, 48), (200, 0), (16, 16)] {
+            settings::update(|s| (s.text_side, s.align_left, s.edge_gap, s.spacing) = (side, left, edge, gap));
+            pump(600);
+            let got = with(|a| {
+                let xs = || a.files.iter().map(|f| &f.tile).chain(a.stacks.iter().filter_map(|s| s.tile.as_ref())).filter(|t| t.shown);
+                let x = if left { xs().map(|t| t.x.to).fold(f32::MAX, f32::min) } else { a.size.0 - a.look.tile_w - xs().map(|t| t.x.to).fold(0.0, f32::max) };
+                Ok((x / a.look.scale, xs().map(|t| t.home).fold(f32::MAX, f32::min) / a.look.scale))
+            });
+            say(&format!("left {left}, name {side}, edge {edge}, gap {gap}: {got:?}"), (got.0 - edge as f32).abs() < 1.0 && (got.1 - edge as f32).abs() < 1.0);
+        }
+        let long = with(|a| Ok(a.files.iter().filter(|f| f.tile.shown).max_by_key(|f| f.item.name.len()).map(|f| f.id)));
+        let mut w = RECT::default();
+        let _ = unsafe { GetWindowRect(hwnd, &mut w) };
+        for (name, on) in [("plain", None), ("long", long)] {
+            with(|a| { a.select_only(on); a.paint() });
+            pump(500);
+            let _ = picture(w, Some(hwnd), shots.join(format!("left_{left}_{side}_{name}.bmp")));
+        }
+        let full = with(|a| Ok(a.full.as_ref().map(|f| f.3))).unwrap_or_default();
+        say("the long name stays on the screen", full.x >= 0.0 && full.x + full.w <= (w.right - w.left) as f32);
+        with(|a| { a.select_only(None); a.paint() });
+    }
+    // Narrow columns follow the names when a stack opens or closes.
+    let k = with(|a| Ok(a.files.iter().max_by_key(|f| f.item.name.len()).map(|f| f.item.group))).unwrap_or_default();
+    for left in [true, false] {
+        settings::update(|s| (s.text_side, s.align_left) = (if left { settings::LEFT } else { settings::RIGHT }, left));
+        pump(700);
+        let mut wide = [0.0; 2];
+        for w in &mut wide {
+            with(|a| a.toggle(k));
+            pump(700);
+            let edge;
+            (*w, edge) = with(|a| {
+                let x = a.stacks[k].tile.as_ref().map_or(0.0, |t| t.x.to);
+                Ok((a.look.tile_w, if left { x } else { a.size.0 - x - a.look.tile_w } / a.look.scale))
+            });
+            say(&format!("narrow columns, left {left}: {w} wide, {edge} from the edge"), (edge - 16.0).abs() < 1.0);
+        }
+        say("another width with the stack closed", wide[0] != wide[1]);
+        let mut w = RECT::default();
+        let _ = unsafe { GetWindowRect(hwnd, &mut w) };
+        let _ = picture(w, Some(hwnd), shots.join(format!("narrow_{left}.bmp")));
+    }
+    // Settings, as it opens and maximised.
+    crate::prefs::show(Some(crate::prefs::DESKTOP));
+    if let Some(h) = crate::prefs::window() {
+        for (name, page, big) in [("small", crate::prefs::DESKTOP, false), ("big", crate::prefs::DESKTOP, true), ("other", crate::prefs::TASKBAR, true)] {
+            if big { let _ = unsafe { ShowWindow(h, SW_MAXIMIZE) }; }
+            crate::prefs::show(Some(page));
+            pump(600);
+            let mut w = RECT::default();
+            let _ = unsafe { GetWindowRect(h, &mut w) };
+            let _ = picture(w, Some(h), shots.join(format!("settings_{name}.bmp")));
+        }
+        crate::prefs::show(Some(crate::prefs::DESKTOP));
+        for (n, (left, side, edge, gap, icon)) in [(true, 0, 16, 16, 48), (false, 2, 200, 48, 48), (false, 2, 16, 0, 24), (false, 0, 0, 0, 72)].into_iter().enumerate() {
+            let old = settings::get();
+            settings::update(|s| (s.align_left, s.text_side, s.edge_gap, s.spacing, s.icon_size) = (left, side, edge, gap, icon));
+            pump(500);
+            let mut w = RECT::default();
+            let _ = unsafe { GetWindowRect(h, &mut w) };
+            let _ = picture(w, Some(h), shots.join(format!("preview_{n}.bmp")));
+            settings::update(|s| *s = (*old).clone());
+        }
+        send(h, WM_CLOSE, 0, 0, 0);
+    }
+
+    // At the right edge a long name wraps, and what is below makes room.
+    settings::update(|s| (s.text_side, s.align_left) = (settings::RIGHT, false));
+    pump(700);
+    let long = with(|a| Ok(a.files.iter().filter(|f| f.tile.shown).max_by_key(|f| f.item.name.len()).map(|f| f.id)));
+    let next = with(|a| {
+        let Some(t) = a.files.iter().find(|f| Some(f.id) == long).map(|f| (f.tile.x.to, f.tile.home)) else { return Ok(None) };
+        Ok(a.files.iter().filter(|f| f.tile.shown && f.tile.x.to == t.0 && f.tile.home > t.1).min_by(|a, b| a.tile.home.total_cmp(&b.tile.home)).map(|f| f.id))
+    });
+    let y = |id: Option<u64>| with(|a| Ok(a.files.iter().find(|f| Some(f.id) == id).map(|f| (f.tile.x.to, f.tile.y.to, f.tile.home)))).unwrap_or_default();
+    with(|a| { a.select_only(long); a.paint()?; a.paint() });
+    pump(700);
+    let end = with(|a| Ok(a.full.as_ref().map(|f| f.3.y + f.3.h))).unwrap_or_default();
+    let (x, now, home) = y(next);
+    say(&format!("the next file makes room: {home} -> {now}, name ends at {end}"), next.is_some() && now > home && now >= end - 0.5);
+    let mut w = RECT::default();
+    let _ = unsafe { GetWindowRect(hwnd, &mut w) };
+    let _ = picture(w, Some(hwnd), shots.join("room.bmp"));
+    let low = now + with(|a| Ok(a.look.tile_h)) - 2.0;
+    with(|a| a.press(x + 20.0, low));
+    say("pressing it brings it back", y(next).1 == home);
+    with(|a| { a.release(x + 20.0, low)?; Ok(()) });
+    say("a second click there still means it", with(|a| Ok(a.clicked)) == next.map(Hit::File) && with(|a| Ok(a.selected.iter().copied().next())) == next);
+    Ok(())
+}
+
+// ---- --groups ----
+
+/// Rules and today's stack, on a.txt (new) and old files: BCTC 1.xlsx, bctc 2.docx, x.abap, y.abap, z1.pdf, z2.pdf, new.txt (new).
+pub fn groups(hwnd: HWND, shots: PathBuf) -> Result<()> {
+    use crate::{prefs, settings};
+    pump(1000);
+    let picture_to = |h: HWND, name: &str| {
+        let mut w = RECT::default();
+        let _ = unsafe { GetWindowRect(h, &mut w) };
+        let _ = picture(w, Some(h), shots.join(name));
+    };
+    let names = || with(|a| {
+        let mut v: Vec<(f32, String)> = a.stacks.iter().enumerate().filter_map(|(k, s)| s.tile.as_ref().map(|t| (t.y.to, format!("{} {}", crate::shell::kind_name(k), s.files.len())))).collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Ok(v.into_iter().map(|x| x.1).collect::<Vec<_>>())
+    });
+    settings::update(|s| (s.recent, s.stack_open, s.text_side, s.shadow_level, s.stack_rules) = (true, 0, settings::RIGHT, 100, "Báo cáo: BCTC\nCode: .abap".into()));
+    pump(900);
+    let got = names();
+    say(&format!("{got:?}"), got == ["Mới gần đây 2", "Báo cáo 2", "Code 2", "PDF 2"]);
+    picture_to(hwnd, "groups.bmp");
+    settings::update(|s| (s.stack_rules, s.shadow_level, s.text_gap) = ("Code: .abap\nBáo cáo: BCTC".into(), 300, 40));
+    pump(900);
+    let got = names();
+    say(&format!("moved: {got:?}"), got == ["Mới gần đây 2", "Code 2", "Báo cáo 2", "PDF 2"]);
+    picture_to(hwnd, "groups_shadow.bmp");
+    settings::update(|s| (s.stack_rules, s.recent) = (String::new(), false));
+    pump(900);
+    let got = names();
+    say(&format!("off: {got:?}"), got.len() == 3);
+    for (name, side, level, blur) in [("s50", 1, 50, 3), ("s100", 1, 100, 3), ("s300", 1, 300, 3), ("s300_soft", 2, 300, 8)] {
+        settings::update(|s| (s.text_side, s.shadow_level, s.shadow_blur, s.text_gap) = (side, level, blur, 16));
+        pump(700);
+        picture_to(hwnd, &format!("{name}.bmp"));
+    }
+    // Names below: nothing overlaps, in any size.
+    let (rules, english) = (settings::get().stack_rules.clone(), settings::get().english);
+    for (name, icon, font) in [("below", 48, 14), ("below_tiny", 24, 12), ("below_big", 72, 16)] {
+        settings::update(|s| (s.english, s.stack_rules, s.text_side, s.icon_size, s.font_size, s.spacing) = (true, "Spreadsheets: BCTC\nPresentations: .abap".into(), settings::BELOW, icon, font, 0));
+        pump(700);
+        for k in 0..crate::shell::STACKS { with(|a| if a.stacks[k].tile.is_some() && !a.stacks[k].open { a.toggle(k) } else { Ok(()) }); }
+        pump(700);
+        let over = with(|a| {
+            let v: Vec<_> = a.files.iter().map(|f| &f.tile).chain(a.stacks.iter().filter_map(|s| s.tile.as_ref())).chain([&a.bin]).filter(|t| t.shown).map(|t| (t.x.to, t.y.to, a.look.tall(t.short))).collect();
+            Ok(v.iter().enumerate().any(|(i, p)| v[i + 1..].iter().any(|q| p.0 == q.0 && p.1 < q.1 + q.2 && q.1 < p.1 + p.2)) || v.iter().any(|p| p.1 + p.2 > a.size.1))
+        });
+        say(&format!("{name}: no tile over another"), !over);
+        let one = with(|a| Ok(a.files.iter().find(|f| f.tile.shown && f.tile.short).map(|f| f.id)));
+        with(|a| { a.select_only(one); a.paint() });
+        pump(300);
+        picture_to(hwnd, &format!("{name}.bmp"));
+        crate::close_stacks();
+        pump(500);
+        picture_to(hwnd, &format!("{name}_closed.bmp"));
+    }
+    settings::update(|s| (s.english, s.stack_rules, s.icon_size, s.font_size) = (english, rules, 48, 12));
+    settings::update(|s| (s.stack_rules, s.stack_open) = ("Code: .abap".into(), 1));
+    pump(700);
+    let k = crate::shell::RECENT + 1;
+    crate::open_stack(k, None, false);
+    pump(700);
+    say("a rule's stack opens as a panel", crate::panel::group_open() == Some(k));
+    crate::close_stacks();
+    settings::update(|s| s.stack_open = 0);
+
+    // Typing a number.
+    prefs::show(Some(prefs::DESKTOP));
+    let Some(h) = prefs::window() else { return Ok(()) };
+    pump(300);
+    if let Some(b) = prefs::find("number") {
+        send(h, WM_LBUTTONDOWN, 1, b.0, b.1);
+        send(h, WM_LBUTTONUP, 0, b.0, b.1);
+        pump(300);
+        say("a click on the number opens a box", crate::rename::is_open());
+        for (text, want) in [("13", 13), ("999", 48)] {
+            if !crate::rename::is_open() {
+                send(h, WM_LBUTTONDOWN, 1, b.0, b.1);
+                send(h, WM_LBUTTONUP, 0, b.0, b.1);
+                pump(300);
+            }
+            if let Ok(edit) = unsafe { FindWindowW(w!("EDIT"), None) } {
+                let _ = unsafe { SetWindowTextW(edit, &HSTRING::from(text)) };
+                if want == 13 { picture_to(h, "typing.bmp"); }
+                send(edit, WM_KEYDOWN, 13, 0, 0);
+            }
+            pump(300);
+            say(&format!("typed {text}: {}", settings::get().spacing), settings::get().spacing == want);
+        }
+    }
+    for _ in 0..9 {
+        send(h, WM_MOUSEWHEEL, (-120i32 as usize & 0xFFFF) << 16, 0, 0);
+    }
+    pump(300);
+    picture_to(h, "rules.bmp");
+    for _ in 0..30 {
+        send(h, WM_MOUSEWHEEL, (-120i32 as usize & 0xFFFF) << 16, 0, 0);
+    }
+    if let Some(b) = prefs::find("button") {
+        send(h, WM_LBUTTONDOWN, 1, b.0, b.1);
+        send(h, WM_LBUTTONUP, 0, b.0, b.1);
+        pump(300);
+        if let Ok(edit) = unsafe { FindWindowW(w!("EDIT"), None) } {
+            let _ = unsafe { SetWindowTextW(edit, w!("Báo cáo: BCTC, .pptx")) };
+            pump(100);
+            picture_to(edit, "edit.bmp");
+            picture_to(h, "add.bmp");
+            send(edit, WM_KEYDOWN, 13, 0, 0);
+        }
+        pump(900);
+        say(&format!("a rule typed in Settings: {:?}", names()), settings::get().stack_rules == "Code: .abap\nBáo cáo: BCTC, .pptx" && names().contains(&"Báo cáo 2".into()));
+    }
+    send(h, WM_CLOSE, 0, 0, 0);
     Ok(())
 }
 
@@ -605,7 +812,7 @@ pub fn quick(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
     say("goes with its file", !quick::is_open());
 
     // By key, on the desktop.
-    let k = with(|a| Ok(a.files.iter().find(|f| f.item.name == "p1.png").map_or(0, |f| f.item.kind)));
+    let k = with(|a| Ok(a.files.iter().find(|f| f.item.name == "p1.png").map_or(0, |f| f.item.group)));
     with(|a| if a.stacks[k].open { Ok(()) } else { a.toggle(k) });
     pump(400);
     let id = with(|a| Ok(a.files.iter().find(|f| f.item.name == "p1.png").map(|f| f.id)));
@@ -842,7 +1049,7 @@ pub fn popups(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
         }
         search::close();
     }
-    settings::update(|s| (s.search_style, s.stack_open, s.text_right, s.icon_size) = (1, 2, true, 40));
+    settings::update(|s| (s.search_style, s.stack_open, s.text_side, s.icon_size) = (1, 2, settings::RIGHT, 40));
 
     // Settings: every page, a switch and a slider (never the first page's: that is the real "start with Windows").
     for page in 0..6 {
@@ -866,15 +1073,16 @@ pub fn popups(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
             pump(200);
         };
         prefs::show(Some(prefs::DESKTOP));
-        if let (Some(b), Some(t)) = (prefs::find("slide"), prefs::find("toggle")) {
+        if let Some(b) = prefs::find("slide") {
             press(b);
             say(&format!("slider: spacing {}", settings::get().spacing), settings::get().spacing == 24);
-            let bin = settings::get().show_bin;
+            let was = (settings::get().recent, settings::get().show_bin);
             for _ in 0..30 {
                 send(h, WM_MOUSEWHEEL, (-120i32 as usize & 0xFFFF) << 16, 0, 0);
             }
-            press(prefs::find("toggle").unwrap_or(t));
-            say("switch", settings::get().show_bin != bin);
+            press(prefs::find("toggle").unwrap_or_default());
+            say("switch", (settings::get().recent, settings::get().show_bin) != was);
+            settings::update(|s| s.recent = false);
         }
         say(&format!("{} fonts", crate::ui::font_names().len()), crate::ui::font_names().len() > 20);
         send(h, WM_CLOSE, 0, 0, 0);
@@ -887,13 +1095,13 @@ pub fn popups(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
         let _ = unsafe { GetWindowRect(hwnd, &mut r) };
         _ = picture(r, Some(hwnd), shots.join(format!("{name}.bmp")));
     };
-    settings::update(|s| (s.stack_open, s.align_left, s.text_right, s.icon_size, s.spacing, s.show_bin) = (0, true, true, 40, 16, true));
+    settings::update(|s| (s.stack_open, s.align_left, s.text_side, s.icon_size, s.spacing, s.show_bin) = (0, true, settings::RIGHT, 40, 16, true));
     if !with(|a| Ok(a.stacks[k].open)) {
         crate::open_stack(k, None, false);
     }
     pump(800);
     desk("desk");
-    settings::update(|s| (s.text_right, s.icon_size, s.spacing) = (false, 96, 48));
+    settings::update(|s| (s.text_side, s.icon_size, s.spacing) = (settings::BELOW, 96, 48));
     pump(800);
     let most = with(|a| Ok(a.max_scroll));
     send(hwnd, WM_MOUSEWHEEL, (-120i32 as usize & 0xFFFF) << 16, 500, 500);
