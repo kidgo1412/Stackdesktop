@@ -29,8 +29,21 @@ pub fn over(item: Option<&Item>, path: bool) {
     if path {
         info = [i.path.parent().map(|p| p.display().to_string()).unwrap_or_default(), info].join("\n").trim_end().into();
     }
+    wait(i.path.clone(), i.name.clone(), info);
+}
+
+/// The mouse is over a button. id: another one for each button.
+pub fn over_button(id: String, text: &str) {
+    let id = PathBuf::from(id);
+    if TIP.with(|t| t.borrow().on.as_ref() != Some(&id)) {
+        hide();
+        wait(id, text.into(), String::new());
+    }
+}
+
+fn wait(on: PathBuf, name: String, info: String) {
     let timer = unsafe { SetTimer(None, 0, 600, Some(show)) };
-    TIP.with(|t| *t.borrow_mut() = Tip { on: Some(i.path.clone()), text: (i.name.clone(), info), timer, window: None });
+    TIP.with(|t| *t.borrow_mut() = Tip { on: Some(on), text: (name, info), timer, window: None });
 }
 
 /// Until the mouse is over something else.

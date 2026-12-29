@@ -1165,3 +1165,77 @@ pub fn popups(hwnd: HWND, dir: PathBuf, shots: PathBuf) -> Result<()> {
     with(|a| Ok(a.note("after opening 20 times")));
     Ok(())
 }
+
+/// What the windows leave behind in memory, with no help from here.
+pub fn ram() -> Result<()> {
+    use crate::prefs;
+    let mb = |step: &str| {
+        with(|a| Ok(a.note(&format!("ram {step}"))));
+        shell::memory_mb().0
+    };
+    let timed = |what: &str| {
+        let t = Instant::now();
+        prefs::show(Some(prefs::DESKTOP));
+        with(|a| Ok(a.note(&format!("{what}: {:.1} ms", t.elapsed().as_secs_f32() * 1000.0))));
+    };
+    pump(9000);
+    let rest = mb("rest");
+    let mut last = 0.0;
+    for _ in 0..3 {
+        for page in 0..6 {
+            prefs::show(Some(page));
+            if let Some(h) = prefs::window() {
+                let _ = unsafe { ShowWindow(h, if page % 2 == 0 { SW_MAXIMIZE } else { SW_RESTORE }) };
+            }
+            pump(500);
+        }
+        timed("a picture in use");
+        mb("settings used");
+        pump(2500);
+        mb("settings left open");
+        timed("first picture after it");
+        if let Some(h) = prefs::window() {
+            let _ = unsafe { SendMessageW(h, WM_CLOSE, None, None) };
+        }
+        pump(2500);
+        last = mb("settings closed");
+    }
+    say(&format!("memory is back after the windows: {rest:.1} -> {last:.1} MB"), last < rest + 3.0);
+    Ok(())
+}
+
+/// The search box with the contents button; names from --dir, contents from the user's own desktop. A few seconds, takes no focus.
+pub fn contents(hwnd: HWND, shots: PathBuf) -> Result<()> {
+    use crate::{key, search, settings};
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE;
+    pump(700);
+    settings::update(|s| (s.stack_open, s.search_top, s.search_contents, s.search_width, s.search_actions, s.search_in_folders) = (2, true, false, 580, 31, true));
+    "báo".encode_utf16().for_each(|c| send(hwnd, WM_CHAR, c as usize, 0, 0));
+    pump(500);
+    let Some((h, names)) = search::state() else { return Ok(say("search opens", false)) };
+    let own = |name: &str| {
+        let mut r = RECT::default();
+        let _ = unsafe { GetWindowRect(h, &mut r) };
+        let _ = picture(r, Some(h), shots.join(format!("{name}.bmp")));
+    };
+    own("off");
+    let k = crate::ui::scale(h);
+    let at = |x: f32, y: f32| ((x * k) as i32, (y * k) as i32);
+    let dirs = with(|a| Ok(std::mem::replace(&mut a.dirs, vec![PathBuf::from(std::env::var("USERPROFILE").unwrap()).join("Desktop")])));
+    let (x, y) = at(530.0, 22.0);
+    let before = shell::memory_mb().0;
+    send(h, WM_LBUTTONDOWN, 1, x, y);
+    send(h, WM_LBUTTONUP, 0, x, y);
+    say("names stay while it looks inside", search::state().is_some_and(|s| s.1 == names));
+    pump(1500);
+    with(|a| Ok(a.dirs = dirs));
+    let all = search::state().map_or(0, |s| s.1);
+    say(&format!("contents: {names} -> {all} files, {before:.1} -> {:.1} MB", shell::memory_mb().0), all > names);
+    own("on");
+    // The tips are not tried: Windows says at once that the mouse is elsewhere.
+    key(hwnd, VK_DELETE, false);
+    pump(1200);
+    say(&format!("delete keeps the list: {:?}", search::state().map(|s| s.1)), search::state().is_some_and(|s| s.1 == all - 1));
+    search::close();
+    Ok(())
+}

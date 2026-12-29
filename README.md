@@ -33,6 +33,7 @@ Windows 11, 64-bit. Nothing else to install. The programs are not signed, so Sma
 
 **Search**
 - Just type on the desktop. `:` plus a file type or kind (`:pdf`, `:folder`) narrows the results; a lone `:` lists recent files.
+- The Contents button also finds words inside Word, Excel, PDF and text files, through Windows' search index. Off unless you switch it on.
 
 **Taskbar stacks and the Bag**
 - Right-click a folder > Make taskbar stack, then pin the shortcut. A click opens the folder as a grid, a list or a fan.

@@ -1,7 +1,7 @@
 //! Type on the desktop to find a file: a box with the text and a list of matches (MainWindow.Search.cs and .Typing.cs).
 //! The window never takes the focus: the desktop window keeps the keyboard and hands the keys on.
 use crate::ghost::End;
-use crate::{drag, menus, report, settings, shell::{self, Item}, ui, ui::{entry, r, At, Icons, Surface, R}, with};
+use crate::{contents, drag, menus, report, settings, shell::{self, Item}, tip, ui, ui::{entry, r, At, Icons, Surface, R}, with};
 use std::{
     cell::RefCell,
     collections::BTreeSet,
@@ -19,8 +19,11 @@ use windows::{
 };
 
 const WM_DEEP: u32 = WM_APP + 2; // the folders have been read
+const WM_CONTENTS: u32 = WM_APP + 3; // the files with the words inside are known
+const WM_GONE: u32 = WM_APP + 4; // files were deleted
 const T_END: usize = 1;
 const T_LOOK: usize = 2;
+const T_CONTENTS: usize = 3; // no key for a moment: look inside the files
 
 const BOX: f32 = 44.0;
 const ROW: f32 = 52.0;
@@ -28,6 +31,14 @@ const GAP: f32 = 12.0;
 const BUTTON: f32 = 34.0;
 const DEEP_MAX: usize = 5000;
 const DEEP_SHOW: usize = 100;
+const CONTENTS_SHOW: usize = 100;
+
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    Name,
+    Deep, // by name, inside a folder of the desktop
+    Contents,
+}
 
 /// Where a text is in another, ignoring case and accents: place and length in UTF-16.
 pub fn find(text: &str, part: &str) -> Option<(u32, u32)> {
@@ -49,6 +60,18 @@ const ACTS: [Act; 6] = [
     Act { bit: 8, glyph: "\u{E8C8}" }, Act { bit: 16, glyph: "\u{E74D}" }, Act { bit: 32, glyph: "\u{E946}" },
 ];
 
+fn act_name(bit: i32) -> &'static str {
+    let l = settings::l;
+    match bit {
+        1 => l("Chạy với quyền quản trị", "Run as administrator"),
+        2 => l("Mở vị trí file", "Open file location"),
+        4 => l("Mở trong Terminal", "Open in Terminal"),
+        8 => l("Sao chép đường dẫn", "Copy as path"),
+        16 => l("Xoá (Thùng rác)", "Delete (Recycle Bin)"),
+        _ => l("Thuộc tính", "Properties"),
+    }
+}
+
 fn runs_as_admin(p: &Path) -> bool {
     matches!(p.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str(), "exe" | "lnk" | "bat" | "cmd" | "msi")
 }
@@ -57,6 +80,7 @@ fn runs_as_admin(p: &Path) -> bool {
 enum Zone {
     Row(usize),
     Act(usize, i32), // row, bit
+    Contents,        // the button in the box
 }
 
 struct Search {
@@ -67,8 +91,12 @@ struct Search {
     text: String,
     info: String,
     terms: Vec<String>,
+    kinds: Vec<String>, // with their colon
     recent: bool,
-    items: Vec<(Item, bool)>, // file, inside a folder of the desktop
+    items: Vec<(Item, By)>,
+    contents: bool, // look inside the files, too
+    asked: usize,   // number of the last question about contents
+    busy: bool,     // its answer is not here yet
     sel: BTreeSet<usize>,
     at: usize,
     anchor: usize,
@@ -82,6 +110,7 @@ struct Search {
 
 thread_local!(static OPEN: RefCell<Option<Search>> = const { RefCell::new(None) });
 static DEEP: Mutex<(Vec<Item>, Option<Instant>)> = Mutex::new((vec![], None));
+static FOUND: Mutex<Option<(usize, Result<Vec<PathBuf>>)>> = Mutex::new(None);
 static READING: AtomicBool = AtomicBool::new(false);
 
 fn on<T: Default>(f: impl FnOnce(&mut Search) -> Result<T>) -> T {
@@ -98,6 +127,7 @@ fn on<T: Default>(f: impl FnOnce(&mut Search) -> Result<T>) -> T {
 
 pub fn close() {
     if let Some(s) = OPEN.with(|o| o.try_borrow_mut().ok().and_then(|mut o| o.take())) {
+        tip::hide();
         let _ = unsafe { DestroyWindow(s.hwnd) };
     }
 }
@@ -129,7 +159,7 @@ fn start() -> Result<()> {
     ui::acrylic(hwnd, light, if light { 0xD9F3F3F3 } else { 0xD92C2C2C });
     let search = Search {
         hwnd, surface: Surface::new(hwnd)?, icons: Icons::new(hwnd), list: s.stack_open != 0 || s.search_style == 1,
-        text: String::new(), info: String::new(), terms: vec![], recent: false, items: vec![], sel: BTreeSet::new(), at: 0, anchor: 0, tab: None,
+        text: String::new(), info: String::new(), terms: vec![], kinds: vec![], recent: false, items: vec![], contents: s.search_contents, asked: 0, busy: false, sel: BTreeSet::new(), at: 0, anchor: 0, tab: None,
         scroll: 0.0, hover: None, pressed: None, hold: false, grab: None,
     };
     OPEN.with(|o| *o.borrow_mut() = Some(search));
@@ -243,6 +273,15 @@ pub fn key(k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
     true
 }
 
+/// Alt+Enter; true: taken.
+pub fn properties() -> bool {
+    let any = on(|s| Ok(s.shows_list()));
+    if any {
+        run(32, None);
+    }
+    any
+}
+
 /// The selected files, or the one in this row when it is not selected.
 fn targets(row: Option<usize>) -> Vec<PathBuf> {
     on(|s| {
@@ -260,6 +299,15 @@ fn run(bit: i32, row: Option<usize>) {
     if bit == 1 && !paths.iter().all(|p| runs_as_admin(p)) {
         return;
     }
+    if bit == 16 {
+        // The list stays, without them.
+        let search = on(|s| Ok(s.hwnd.0 as isize));
+        std::thread::spawn(move || {
+            shell::file_op_now(FO_DELETE, paths, None, true);
+            let _ = unsafe { PostMessageW(Some(HWND(search as _)), WM_GONE, WPARAM(0), LPARAM(0)) };
+        });
+        return;
+    }
     close();
     let hwnd = HWND(with(|a| Ok(a.hwnd.0 as isize)) as _);
     match bit {
@@ -267,9 +315,22 @@ fn run(bit: i32, row: Option<usize>) {
         2 => paths.iter().take(6).for_each(|p| shell::show_in_folder(p)),
         4 => shell::terminal(&first),
         8 => report("copy path", shell::invoke(hwnd, &paths, "copyaspath")),
-        16 => shell::file_op(FO_DELETE, paths, None, true),
         _ => report("properties", shell::invoke(hwnd, &paths, "properties")),
     }
+}
+
+/// Asks Windows for the files with the words inside.
+fn ask_contents() {
+    let dirs = with(|a| Ok(a.dirs.clone()));
+    on(|s| {
+        let (hwnd, asked, words, deep) = (s.hwnd.0 as isize, s.asked, s.terms.clone(), settings::get().search_in_folders);
+        std::thread::spawn(move || {
+            let found = contents::find(&dirs, &words, deep, CONTENTS_SHOW);
+            *FOUND.lock().unwrap() = Some((asked, found));
+            let _ = unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_CONTENTS, WPARAM(0), LPARAM(0)) };
+        });
+        Ok(())
+    });
 }
 
 impl Search {
@@ -280,46 +341,89 @@ impl Search {
 
     fn find(&mut self, files: Vec<Item>) {
         let set = settings::get();
-        let l = |vi: &'static str, en: &'static str| if set.english { en } else { vi };
         (self.sel, self.at, self.anchor, self.tab, self.scroll, self.hover) = ([0].into(), 0, 0, None, 0.0, None);
         let text = self.text.trim();
         self.recent = text == ":"; // the files changed last
         let (kinds, terms): (Vec<String>, Vec<String>) = text.split(' ').filter(|t| !t.is_empty()).map(String::from).partition(|t| t.len() > 1 && t.starts_with(':'));
         self.terms = if self.recent { vec![] } else { terms };
+        self.asked += 1; // answers to earlier questions are of no use now
+        self.busy = self.list && self.contents && self.terms.iter().any(|t| t.chars().count() > 1);
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), T_CONTENTS);
+            if self.busy {
+                SetTimer(Some(self.hwnd), T_CONTENTS, 300, None);
+            }
+        }
         if text.is_empty() {
             (self.items, self.info) = (vec![], String::new());
             return;
         }
-        // ":xlsx" is an ending, ":folder" a kind, in either language.
+        self.kinds = kinds;
         let fits = |i: &Item| {
-            kinds.iter().all(|k| {
-                let (k, (vi, en, _)) = (&k[1..], shell::KINDS[i.kind]);
-                let stack = shell::kind_name(i.group);
-                i.path.extension().is_some_and(|e| e.to_string_lossy().to_lowercase().starts_with(&k.to_lowercase())) || find(&stack, k).is_some() || find(vi, k).is_some() || find(en, k).is_some()
-            }) && self.terms.iter().all(|t| find(&i.name, t).is_some())
+            self.kind_fits(i) && self.terms.iter().all(|t| find(&i.name, t).is_some())
         };
-        let mut found: Vec<(Item, bool)> = if self.recent {
+        let mut found: Vec<(Item, By)> = if self.recent {
             let mut v = files;
             v.sort_by_key(|i| std::cmp::Reverse(i.stamp));
             v.truncate(20);
-            v.into_iter().map(|i| (i, false)).collect()
+            v.into_iter().map(|i| (i, By::Name)).collect()
         } else {
-            files.into_iter().filter(|i| fits(i)).map(|i| (i, false)).collect()
+            files.into_iter().filter(|i| fits(i)).map(|i| (i, By::Name)).collect()
         };
         if self.list && set.search_in_folders && !self.recent {
-            found.extend(DEEP.lock().unwrap().0.iter().filter(|i| fits(i)).take(DEEP_SHOW).map(|i| (i.clone(), true)));
+            found.extend(DEEP.lock().unwrap().0.iter().filter(|i| fits(i)).take(DEEP_SHOW).map(|i| (i.clone(), By::Deep)));
         }
         if let Some(t) = self.terms.first() {
             // Names that start with the text come first, the desktop's own files before those inside folders.
-            found.sort_by_key(|(i, inside)| (*inside, find(&i.name, t).is_none_or(|f| f.0 > 0)));
+            found.sort_by_key(|(i, by)| (*by != By::Name, find(&i.name, t).is_none_or(|f| f.0 > 0)));
         }
-        self.info = match found.len() {
+        self.items = found;
+        self.count();
+    }
+
+    /// ":xlsx" is an ending, ":folder" a kind, in either language.
+    fn kind_fits(&self, i: &Item) -> bool {
+        self.kinds.iter().all(|k| {
+            let (k, (vi, en, _)) = (&k[1..], shell::KINDS[i.kind]);
+            let stack = shell::kind_name(i.group);
+            i.path.extension().is_some_and(|e| e.to_string_lossy().to_lowercase().starts_with(&k.to_lowercase())) || find(&stack, k).is_some() || find(vi, k).is_some() || find(en, k).is_some()
+        })
+    }
+
+    /// The files with the words inside go below those with the words in their name.
+    fn add_contents(&mut self, found: Result<Vec<PathBuf>>, desktop: Vec<Item>) {
+        self.busy = false;
+        match found {
+            Ok(all) => {
+                for p in all {
+                    let same = |i: &Item| i.path.as_os_str().eq_ignore_ascii_case(&p);
+                    if self.items.iter().any(|i| same(&i.0)) {
+                        continue;
+                    }
+                    let item = desktop.iter().find(|i| same(i)).cloned().unwrap_or_else(|| Item::of(p.clone()));
+                    if !item.gone && self.kind_fits(&item) {
+                        self.items.push((item, By::Contents));
+                    }
+                }
+                self.count();
+            }
+            Err(e) => {
+                report("search inside files", Err(e));
+                self.info = settings::l("không đọc được chỉ mục Windows", "no answer from Windows' index").into();
+            }
+        }
+    }
+
+    /// The words at the end of the box.
+    fn count(&mut self) {
+        let l = settings::l;
+        self.info = match self.items.len() {
+            _ if self.busy => l("đang tìm trong file…", "looking inside files…").into(),
             0 => l("không thấy", "no match").into(),
             n if self.list => format!("{n} {}", l("tệp", "files")),
             1 => "1/1".into(),
             n => format!("{n} {}", l("tệp · Tab", "files · Tab")),
         };
-        self.items = found;
     }
 
     fn width(&self) -> f32 {
@@ -330,6 +434,12 @@ impl Search {
     fn head(&self) -> R {
         let below = if settings::get().search_top { 0.0 } else { self.view().h + if self.shows_list() { 12.0 } else { 0.0 } };
         r(0.0, below, self.width(), BOX)
+    }
+
+    /// The button that looks inside the files.
+    fn button(&self) -> R {
+        let (h, w) = (self.head(), ui::measure(settings::l("Nội dung", "Contents"), 12.0, false, 200.0).0 + 24.0);
+        if self.list { r(h.x + h.w - w - 9.0, h.y + 9.0, w, h.h - 18.0) } else { R::default() }
     }
 
     fn shows_list(&self) -> bool {
@@ -381,7 +491,7 @@ impl Search {
     fn lit(&self) -> usize {
         match self.hover {
             Some(Zone::Row(i) | Zone::Act(i, _)) => i,
-            None => self.at,
+            _ => self.at,
         }
     }
 
@@ -390,6 +500,8 @@ impl Search {
         let (ink, hover) = if light { (0xFF000000u32, 0x0F000000) } else { (0xFFFFFFFF, 0x16FFFFFF) };
         let soft = ink & 0xFFFFFF | 0x8C000000;
         let accent = ui::accent();
+        let bright = (accent >> 16 & 255) * 3 + (accent >> 8 & 255) * 6 + (accent & 255); // of 2550
+        let on_accent = if bright > 1500 { 0xFF000000 } else { 0xFFFFFFFF };
         let (view, head, k) = (self.view(), self.head(), ui::scale(self.hwnd));
         let first = (self.scroll / ROW) as usize;
         let end = (((self.scroll + view.h) / ROW).ceil() as usize).min(self.items.len());
@@ -397,28 +509,36 @@ impl Search {
         let desks = with(|a| Ok(a.dirs.clone()));
         let rows: Vec<_> = if self.shows_list() { first..end } else { 0..0 }
             .map(|i| {
-                let (item, inside) = &self.items[i];
+                let (item, by) = &self.items[i];
                 let mut note = shell::kind_name(item.group);
                 if self.recent {
                     note += &format!("  ·  {}", shell::when(item.stamp));
-                } else if *inside {
+                } else if *by != By::Name && !desks.iter().any(|d| item.path.parent() == Some(d)) {
                     let dir = item.path.parent().unwrap_or(&item.path);
                     let short = desks.iter().find_map(|d| dir.strip_prefix(d).ok()).unwrap_or(dir);
                     note += &format!("  ·  {}", short.display());
+                }
+                if *by == By::Contents {
+                    note = format!("{}  ·  {note}", settings::l("Có trong nội dung", "In the contents"));
                 }
                 let mut bold: Vec<(u32, u32)> = self.terms.iter().filter_map(|t| find(&item.name, t)).collect();
                 bold.sort();
                 (i, self.row_at(i), self.icons.get(&item.path, item.stamp, (28.0 * k).ceil() as i32), item.name.clone(), note, bold, if i == lit { self.acts(i) } else { vec![] })
             })
             .collect();
-        let thumb = self.thumb();
+        let (thumb, button, inside, listed) = (self.thumb(), self.button(), self.contents, self.list);
         let (text, info, sel, over) = (self.text.clone(), self.info.clone(), self.sel.clone(), self.hover);
         let (w, h) = (self.width(), BOX + view.h + if self.shows_list() { 12.0 } else { 0.0 });
         self.surface.paint(w, h, |p| {
             p.glyph("\u{E721}", r(head.x + 14.0, head.y, 18.0, head.h), 15.0, 0xFF000000 | accent)?;
             let side = ui::measure(&info, 12.0, false, 300.0).0;
-            p.line(&text, r(head.x + 44.0, head.y, head.w - 74.0 - side, head.h), 16.0, false, At::Left, ink, &[])?;
-            p.line(&info, r(head.x + head.w - 16.0 - side, head.y, side + 2.0, head.h), 12.0, false, At::Left, soft, &[])?;
+            p.line(&text, r(head.x + 44.0, head.y, head.w - 74.0 - side - button.w, head.h), 16.0, false, At::Left, ink, &[])?;
+            if listed {
+                let face = if inside { 0xFF000000 | accent } else if over == Some(Zone::Contents) { 0x30808080 } else { 0x18808080 };
+                p.fill(button, button.h / 2.0, face)?;
+                p.line(settings::l("Nội dung", "Contents"), button, 12.0, false, At::Middle, if inside { on_accent } else { ink }, &[])?;
+            }
+            p.line(&info, r(head.x + head.w - 16.0 - side - if listed { button.w + 4.0 } else { 0.0 }, head.y, side + 2.0, head.h), 12.0, false, At::Left, soft, &[])?;
             if rows.is_empty() {
                 return Ok(());
             }
@@ -462,6 +582,9 @@ impl Search {
     }
 
     fn zone(&self, x: f32, y: f32) -> Option<Zone> {
+        if self.button().has((x, y)) {
+            return Some(Zone::Contents);
+        }
         if !self.shows_list() || !self.view().has((x, y)) {
             return None;
         }
@@ -489,10 +612,14 @@ fn click(x: f32, y: f32) {
         let z = s.zone(x, y);
         let same = matches!(z, Some(Zone::Row(i) | Zone::Act(i, _)) if s.pressed.is_some_and(|p| p.0 == i));
         s.pressed = None;
-        Ok(z.filter(|_| same))
+        Ok(z.filter(|z| same || *z == Zone::Contents))
     });
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     match zone {
+        Some(Zone::Contents) => {
+            on(|s| Ok(s.contents = !s.contents));
+            look();
+        }
         Some(Zone::Act(i, bit)) => run(bit, Some(i)),
         Some(Zone::Row(i)) if down(VK_CONTROL) => on(|s| {
             if !s.sel.remove(&i) || s.sel.is_empty() {
@@ -549,6 +676,43 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             s.paint()
         }),
         WM_DEEP => _ = SetTimer(Some(hwnd), T_LOOK, 10, None),
+        WM_CONTENTS => {
+            let files = crate::desktop_files();
+            on(|s| {
+                let Some((asked, found)) = FOUND.lock().unwrap().take() else { return Ok(()) };
+                if asked != s.asked {
+                    return Ok(());
+                }
+                s.add_contents(found, files);
+                s.fit()?;
+                s.keep_open();
+                s.paint()
+            });
+        }
+        WM_GONE => {
+            let left = on(|s| {
+                s.items.retain(|i| i.0.path.symlink_metadata().is_ok());
+                if s.items.is_empty() {
+                    return Ok(false);
+                }
+                let at = s.at.min(s.items.len() - 1);
+                (s.sel, s.at, s.anchor, s.hover) = ([at].into(), at, at, None);
+                s.scroll = s.scroll.min(s.deepest());
+                s.count();
+                s.fit()?;
+                s.keep_open();
+                s.paint()?;
+                Ok(true)
+            });
+            DEEP.lock().unwrap().0.retain(|i| i.path.symlink_metadata().is_ok());
+            if !left {
+                close();
+            }
+        }
+        WM_TIMER if w.0 == T_CONTENTS => {
+            let _ = KillTimer(Some(hwnd), w.0);
+            ask_contents();
+        }
         WM_TIMER => {
             let _ = KillTimer(Some(hwnd), w.0);
             if w.0 == T_LOOK {
@@ -558,6 +722,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             }
         }
         WM_LBUTTONDOWN => {
+            tip::hide();
             on(|s| {
                 s.grab = s.thumb().filter(|t| t.inset(-4.0, 0.0).has((x, y))).map(|_| (y, s.scroll));
                 if let Some(Zone::Row(i) | Zone::Act(i, _)) = s.zone(x, y) {
@@ -600,11 +765,21 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             on(|s| {
                 s.keep_open();
                 let z = s.zone(x, y);
+                match z {
+                    Some(Zone::Row(i)) => tip::over(Some(&s.items[i].0), true),
+                    Some(Zone::Act(i, bit)) => tip::over_button(format!("{i} {bit}"), act_name(bit)),
+                    Some(Zone::Contents) => tip::over_button("contents".into(), settings::l("Tìm cả trong nội dung file (Word, Excel, PDF…)", "Search inside files, too (Word, Excel, PDF…)")),
+                    None => tip::over(None, false),
+                }
                 if std::mem::replace(&mut s.hover, z) != z { s.paint() } else { Ok(()) }
             });
         }
-        WM_MOUSELEAVE => on(|s| if s.hover.take().is_some() { s.paint() } else { Ok(()) }),
+        WM_MOUSELEAVE => on(|s| {
+            tip::over(None, false);
+            if s.hover.take().is_some() { s.paint() } else { Ok(()) }
+        }),
         WM_MOUSEWHEEL => on(|s| {
+            tip::hide();
             let up = (w.0 >> 16) as i16 as f32 / 120.0;
             s.scroll = (s.scroll - up * ROW * 2.0).clamp(0.0, s.deepest());
             s.hover = None;

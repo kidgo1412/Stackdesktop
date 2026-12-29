@@ -315,6 +315,8 @@ impl Prefs {
                     v.push(card("\u{E8CB}", l("Chiều dài", "Length"), l("Số kết quả hiện trước khi cuộn", "Results shown before it scrolls"), vec![slide(4, 24, 1, s.search_rows, l(" dòng", " rows"), |s, v| s.search_rows = v)]));
                     v.push(card("\u{E838}", l("Tìm cả trong thư mục trên desktop", "Search inside desktop folders"), l("Liệt kê cả file nằm trong các thư mục (tối đa 5000 mục)", "Also lists files inside the folders (up to 5000 items)"),
                         vec![toggle(s.search_in_folders, |s, on| s.search_in_folders = on)]));
+                    v.push(card("\u{E8A5}", l("Luôn tìm cả trong nội dung file", "Always search inside files"), l("Word, Excel, PDF… Tắt: vẫn bật được từng lần bằng nút Nội dung trên ô tìm", "Word, Excel, PDF… Off: the Contents button in the search box still does it once"),
+                        vec![toggle(s.search_contents, |s, on| s.search_contents = on)]));
                     v.push(head(l("Nút ở cuối mỗi kết quả", "Buttons at the end of a result")));
                     for (bit, glyph, name) in [
                         (1, "\u{E7EF}", l("Chạy với quyền quản trị", "Run as administrator")), (2, "\u{E838}", l("Mở vị trí file", "Open file location")), (4, "\u{E756}", l("Mở trong Terminal", "Open in Terminal")),
@@ -437,6 +439,7 @@ fn about(v: &mut Vec<Row>) {
     part(l("Tìm kiếm", "Search"), &[
         ["Gõ trên desktop", "Type on the desktop", "Liệt kê mọi file khớp từ tất cả stack. ↑ ↓ chọn, Enter mở, Esc đóng.", "Lists every match from all stacks. Up / Down choose, Enter opens, Esc closes."],
         ["Lọc", "Filter", "Gõ : rồi đuôi file hoặc loại (:pdf, :docx, :folder), kèm từ khoá cũng được. Chỉ gõ : để xem file mới sửa gần đây.", "Type : then a file type or kind (:pdf, :docx, :folder), with words if you like. Just : shows recent files."],
+        ["Nút Nội dung", "Contents button", "Tìm cả chữ bên trong file Word, Excel, PDF, text ở những nơi Windows đã lập chỉ mục. File vừa lưu có thể phải chờ một lúc.", "Also finds words inside Word, Excel, PDF and text files, where Windows has indexed them. A file just saved may take a while."],
     ]);
     part(l("Stack trên taskbar", "Taskbar stacks"), &[
         ["Tạo stack", "Make a stack", "Trang Taskbar > Chọn thư mục…, rồi kéo shortcut vừa tạo vào taskbar để ghim.", "Taskbar page > Choose folder…, then drag the new shortcut onto the taskbar to pin it."],

@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "stacks-rust"
-version = "2.5.1"
+version = "2.6.0"
 dependencies = [
  "windows",
  "windows-core",

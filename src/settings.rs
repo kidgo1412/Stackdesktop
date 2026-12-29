@@ -90,6 +90,7 @@ settings! {
     search_style "SearchStyle": i32 = 1,
     search_rows "SearchRows": i32 = 8,
     search_in_folders "SearchInFolders": bool = false,
+    search_contents "SearchContents": bool = false,
     search_actions "SearchActions": i32 = 23,
     search_width "SearchWidth": i32 = 520,
     group_by_date "GroupByDate": bool = false,

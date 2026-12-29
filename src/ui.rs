@@ -69,6 +69,7 @@ const TEXT: PCWSTR = w!("Segoe UI Variable Text");
 const GLYPHS: PCWSTR = w!("Segoe Fluent Icons");
 
 struct Shared {
+    main: HWND, // of the desktop
     dcomp: IDCompositionDesktopDevice,
     dwrite: IDWriteFactory,
     fonts: RefCell<HashMap<(bool, u32, bool, bool), IDWriteTextFormat>>, // glyphs, size x 10, bold, centred
@@ -76,8 +77,8 @@ struct Shared {
 
 thread_local!(static SHARED: RefCell<Option<Rc<Shared>>> = const { RefCell::new(None) });
 
-pub fn init(dcomp: IDCompositionDesktopDevice, dwrite: IDWriteFactory) {
-    SHARED.with(|s| *s.borrow_mut() = Some(Rc::new(Shared { dcomp, dwrite, fonts: Default::default() })));
+pub fn init(main: HWND, dcomp: IDCompositionDesktopDevice, dwrite: IDWriteFactory) {
+    SHARED.with(|s| *s.borrow_mut() = Some(Rc::new(Shared { main, dcomp, dwrite, fonts: Default::default() })));
 }
 
 pub fn done() {
@@ -293,6 +294,7 @@ impl Surface {
             s.EndDraw()?;
             res?;
             self.root.SetContent(s)?;
+            SetTimer(Some(self.sh.main), crate::T_TRIM, 2000, None); // starts again with every picture
             self.sh.dcomp.Commit()
         }
     }
@@ -318,7 +320,7 @@ pub fn offscreen(w: i32, h: i32, k: f32, f: impl FnOnce(&Paint) -> Result<()>) -
                 // Another thread: it needs text drawing only.
                 let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
                 let dcomp = DCompositionCreateDevice2(None)?;
-                let s = Rc::new(Shared { dcomp, dwrite, fonts: Default::default() });
+                let s = Rc::new(Shared { main: HWND::default(), dcomp, dwrite, fonts: Default::default() });
                 SHARED.with(|x| *x.borrow_mut() = Some(s.clone()));
                 s
             }

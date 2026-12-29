@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6.0 - 2026-12-29
+- Search inside files (Word, Excel, PDF, text): the Contents button in the search box, or always (Settings > Search). Uses Windows' search index; the matches come below those by name.
+- Search results show their full name and path when the mouse rests on them, and the buttons their names.
+- Deleting from the search results keeps the list open.
+- Alt + Enter shows the properties of the selected result.
+
+## 2.5.2 - 2026-12-29
+- Uses less memory after Settings, menus and popups were open: what drawing them took is handed back after 2 seconds without drawing.
+
 ## 2.5.1 - 2026-12-29
 - Names below the icons: the icons stand closer together, as room for a second line is kept only under names that need it.
 - Names below the icons have more width, and a long word goes on in the next line instead of being cut ("Spreadsheets").

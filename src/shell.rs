@@ -338,8 +338,13 @@ pub fn terminal(p: &Path) {
 
 /// Copies, deletes or renames with Explorer's dialogs and undo, on its own thread: a long one does not hold up the desktop.
 pub fn file_op(what: u32, from: Vec<PathBuf>, to: Option<PathBuf>, undo: bool) {
+    std::thread::spawn(move || file_op_now(what, from, to, undo));
+}
+
+/// The same, back when it is done: not for the window's thread.
+pub fn file_op_now(what: u32, from: Vec<PathBuf>, to: Option<PathBuf>, undo: bool) {
     use std::os::windows::ffi::OsStrExt;
-    std::thread::spawn(move || unsafe {
+    unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let list = |p: &[PathBuf]| -> Vec<u16> { p.iter().flat_map(|p| p.as_os_str().encode_wide().chain([0])).chain([0]).collect() };
         let (from, to) = (list(&from), to.map(|t| list(&[t])));
@@ -352,7 +357,7 @@ pub fn file_op(what: u32, from: Vec<PathBuf>, to: Option<PathBuf>, undo: bool) {
         };
         SHFileOperationW(&mut op);
         CoUninitialize();
-    });
+    }
 }
 
 /// The Recycle Bin, as a path Explorer understands.

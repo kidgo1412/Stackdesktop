@@ -25,6 +25,7 @@ mod pins;
 mod prefs;
 mod quick;
 mod rename;
+mod contents;
 mod search;
 mod settings;
 mod shell;
@@ -75,6 +76,7 @@ const T_BIN: usize = 10; // the Recycle Bin changed
 const T_SPRING: usize = 11; // files held over the closed folders stack
 const T_UNDIM: usize = 12;
 const T_NAME: usize = 13; // a new folder has reached its place: name it
+const T_TRIM: usize = 14; // no popup was painted for a while: hand back what that took
 const BIN_ID: u64 = 0; // of its icon; files start at 1
 const BENCH_CYCLES: usize = 3;
 
@@ -1053,7 +1055,7 @@ fn key(hwnd: HWND, k: VIRTUAL_KEY, alt: bool) {
             _ => {}
         }
     }
-    if !alt && search::key(k, ctrl, shift) {
+    if if alt { k == VK_RETURN && search::properties() } else { search::key(k, ctrl, shift) } {
         return;
     }
     let (files, cursor) = with(|a| Ok((a.chosen(), a.cursor)));
@@ -1218,6 +1220,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
                             quick::check();
                         }
                         T_BIN => with(|a| Ok(a.look_at_bin())),
+                        T_TRIM => with(|a| Ok(a.gfx.trim())),
                         T_SPRING => {
                             if !with(|a| Ok(a.stacks[0].open)) {
                                 let spread = open_stack(0, None, false);
@@ -1501,7 +1504,7 @@ fn main() -> Result<()> {
         shell::watch(hwnd, &dirs, WM_FILES);
         shell::watch(hwnd, &[shell::BIN.into()], WM_BIN);
         let gfx = Gfx::new(hwnd, &look, has("--gpu"), if has("--groups") { Some((size, 0.75)) } else { (mode == Mode::Try).then_some((size, 0.15)) })?;
-        ui::init(gfx.dcomp.clone(), gfx.dwrite.clone());
+        ui::init(hwnd, gfx.dcomp.clone(), gfx.dwrite.clone());
         ui::dark_menus();
         let mut app = App {
             hwnd, mode, beside,
@@ -1572,6 +1575,8 @@ fn main() -> Result<()> {
                 _ if has("--frames") => check::frames(after("--frames").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--bars") => check::bars(hwnd, dir, after("--bars").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--groups") => check::groups(hwnd, after("--groups").map(PathBuf::from).unwrap_or_default()),
+                _ if has("--contents") => check::contents(hwnd, after("--contents").map(PathBuf::from).unwrap_or_default()),
+                _ if has("--ram") => check::ram(),
                 _ if has("--names") => check::names(hwnd, after("--names").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--pins") => check::pins(hwnd, dir, after("--pins").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--quick") => check::quick(hwnd, dir, after("--quick").map(PathBuf::from).unwrap_or_default()),
