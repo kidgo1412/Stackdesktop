@@ -49,7 +49,7 @@ use windows::{
     core::*,
     Win32::{
         Foundation::*,
-        Graphics::Gdi::*,
+        Graphics::{Dwm::{DwmSetWindowAttribute, DWMWA_EXCLUDED_FROM_PEEK}, Gdi::*},
         System::{DataExchange::AddClipboardFormatListener, LibraryLoader::GetModuleHandleW, Ole::{OleInitialize, RevokeDragDrop}},
         UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
     },
@@ -1417,6 +1417,12 @@ fn main() -> Result<()> {
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         let layer = if mode == Mode::Try { Default::default() } else { WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE };
         let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | layer, w!("StacksRust"), w!("Desktop Stacks Rust"), WS_POPUP, r.left, r.top, w, h, None, None, Some(inst), None)?;
+        if mode == Mode::Desktop {
+            // Aero Peek (mouse on a taskbar thumbnail) hides all other windows: the icons belong to the desktop and stay.
+            if let Err(e) = DwmSetWindowAttribute(hwnd, DWMWA_EXCLUDED_FROM_PEEK, &BOOL::from(true) as *const _ as _, 4) {
+                _ = writeln!(&mut &log, "excluded from peek: {e}");
+            }
+        }
 
         let look = Look::new(GetDpiForWindow(hwnd) as f32 / 96.0, &settings::get());
         let size = (w as f32, h as f32);

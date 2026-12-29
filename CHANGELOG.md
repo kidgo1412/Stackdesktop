@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.2.3 - 2026-12-29
+- The desktop icons stay visible while Windows previews a window (mouse on a taskbar thumbnail, Win + comma).
+
 ## 2.2.2 - 2026-12-28
 - The scrollbar of Settings and of the quick look can be dragged.
 
