@@ -26,6 +26,9 @@ use windows::{
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
+/// The colour of a popup's edge, kept with its window.
+const EDGE: PCWSTR = w!("StacksRustEdge");
+
 /// Icons for a popup are ready.
 pub const WM_ICON: u32 = WM_APP + 1;
 
@@ -289,7 +292,13 @@ impl Surface {
             let p = Paint { dc: dc.cast()?, base, sh: self.sh.clone() };
             let res = p.clip(r(0.0, 0.0, w, h), || {
                 p.dc.Clear(Some(&color(0)));
-                f(&p)
+                f(&p)?;
+                let edge = GetPropW(self.hwnd, EDGE).0 as usize as u32;
+                if edge != 0 {
+                    let thin = k.round().max(1.0) / k; // whole pixels
+                    p.border(r(0.0, 0.0, w, h), 8.0 - thin / 2.0, edge, thin)?;
+                }
+                Ok(())
             });
             s.EndDraw()?;
             res?;
@@ -395,6 +404,9 @@ pub fn acrylic(hwnd: HWND, light: bool, tint: u32) {
         let _ = DwmExtendFrameIntoClientArea(hwnd, &MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 });
         dark_frame(hwnd, light);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as _, 4);
+        // Windows' own edge is brighter than that of its menus: Surface::paint draws one like theirs.
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &DWMWA_COLOR_NONE as *const _ as _, 4);
+        let _ = SetPropW(hwnd, EDGE, Some(HANDLE(if light { 0x14000000usize } else { 0x12FFFFFF } as _)));
         let Ok(user) = GetModuleHandleW(w!("user32.dll")) else { return };
         let Some(set) = GetProcAddress(user, s!("SetWindowCompositionAttribute")) else { return };
         let set: unsafe extern "system" fn(HWND, *mut Attribute) -> BOOL = std::mem::transmute(set);
@@ -457,13 +469,17 @@ pub fn taskbar_light() -> bool {
 pub fn accent() -> u32 {
     registry(w!("Software\\Microsoft\\Windows\\DWM"), w!("AccentColor")).map_or(0x0078D4, |c| (c & 255) << 16 | c & 0xFF00 | c >> 16 & 255)
 }
+/// As see-through as the right-click menu of the Windows desktop (dark: measured, within 2 of 255), for all that opens over the desktop.
+pub fn menu_tint(light: bool) -> u32 {
+    if light { 0x33F9F9F9 } else { 0x332A2A2A }
+}
 /// The taskbar's colour for acrylic.
 pub fn taskbar_tint(light: bool) -> u32 {
     if registry(PERSONAL, w!("ColorPrevalence")).unwrap_or(0) != 0 {
         let c = accent();
         return 0xCC000000 | (c & 255) << 16 | c & 0xFF00 | c >> 16;
     }
-    if light { 0xCCEEEEEE } else { 0xCC1C1C1C }
+    menu_tint(light)
 }
 
 // ---- menus ----

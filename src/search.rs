@@ -156,7 +156,7 @@ fn start() -> Result<()> {
     let mut b = RECT::default();
     unsafe { GetWindowRect(HWND(w as _), &mut b)? };
     let hwnd = ui::window(w!("StacksRustSearch"), "Search", WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, WS_POPUP, POINT { x: b.left, y: b.top }, proc)?;
-    ui::acrylic(hwnd, light, if light { 0xD9F3F3F3 } else { 0xD92C2C2C });
+    ui::acrylic(hwnd, light, ui::menu_tint(light));
     let search = Search {
         hwnd, surface: Surface::new(hwnd)?, icons: Icons::new(hwnd), list: s.stack_open != 0 || s.search_style == 1,
         text: String::new(), info: String::new(), terms: vec![], kinds: vec![], recent: false, items: vec![], contents: s.search_contents, asked: 0, busy: false, sel: BTreeSet::new(), at: 0, anchor: 0, tab: None,

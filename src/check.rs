@@ -1239,3 +1239,17 @@ pub fn contents(hwnd: HWND, shots: PathBuf) -> Result<()> {
     search::close();
     Ok(())
 }
+
+/// The search box as the screen shows it, see-through and edge included. About a second, takes no focus.
+pub fn looks(hwnd: HWND, shots: PathBuf) -> Result<()> {
+    pump(500);
+    send(hwnd, WM_CHAR, 'b' as usize, 0, 0);
+    pump(500);
+    if let Some((h, _)) = crate::search::state() {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(h, &mut r)? };
+        picture(RECT { left: r.left - 20, top: r.top - 20, right: r.right + 20, bottom: r.bottom + 20 }, None, shots.join("looks.bmp"))?;
+    }
+    crate::search::close();
+    Ok(())
+}

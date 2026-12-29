@@ -272,7 +272,7 @@ fn open(mut lines: Vec<Line>, p: POINT, beside: Option<RECT>, from: usize) -> Re
         }
         SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, pw, ph, SWP_NOACTIVATE)?;
         let light = ui::apps_light();
-        ui::acrylic(hwnd, light, if light { 0x99F3F3F3 } else { 0x88202020 });
+        ui::acrylic(hwnd, light, ui::menu_tint(light));
         l.paint()?;
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         Ok(l)

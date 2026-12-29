@@ -6,6 +6,10 @@ This is the Rust version: Direct2D and DirectComposition, no runtime to install,
 
 [![Download](https://img.shields.io/badge/download-latest%20release-blue?style=for-the-badge)](https://github.com/kidgo1412/Stackdesktop/releases/latest)
 
+[![Watch the 48-second intro](docs/intro.jpg)](https://github.com/kidgo1412/Stackdesktop/releases/download/v2.6.1/Desktop-Stacks-intro.mp4)
+
+*Click the picture for the 48-second intro (video, 27 MB).*
+
 Built by Nguyen Duc with the help of [Claude](https://claude.ai) (Anthropic).
 
 ## Install

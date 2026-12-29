@@ -255,7 +255,7 @@ fn start(kind: Kind, home: PathBuf, paths: Vec<PathBuf>, new: HashSet<PathBuf>, 
         p.read();
         p.choose_fan();
         if !p.fan {
-            ui::acrylic(hwnd, light, ui::taskbar_tint(light));
+            ui::acrylic(hwnd, light, if matches!(p.kind, Kind::Group(_)) { ui::menu_tint(light) } else { ui::taskbar_tint(light) });
         }
         if let Some(i) = select.and_then(|s| p.items.iter().position(|i| i.path == s)) {
             p.pick(i);

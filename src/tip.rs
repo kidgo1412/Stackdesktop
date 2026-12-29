@@ -78,7 +78,7 @@ unsafe extern "system" fn show(_: HWND, _: u32, timer: usize, _: u32) {
         let (a, b) = (ui::measure(&name, 12.0, false, 380.0), ui::measure(&info, 12.0, false, 380.0));
         let (w, h) = (a.0.max(b.0).min(380.0) + 20.0, a.1 + if info.is_empty() { 0.0 } else { b.1 + 2.0 } + 14.0);
         let mut s = Surface::new(hwnd)?;
-        ui::acrylic(hwnd, light, if light { 0xD9F9F9F9 } else { 0xC02C2C2C });
+        ui::acrylic(hwnd, light, ui::menu_tint(light));
         let (ink, dim) = if light { (0xFF1A1A1A, 0xFF5E5E5E) } else { (0xFFFFFFFF, 0xFFB4B4B4) };
         s.paint(w, h, |p| {
             p.block(&name, r(10.0, 7.0, w - 19.0, a.1), 12.0, At::Left, ink)?;

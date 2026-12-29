@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.6.1 - 2026-12-29
+- Menus, the search box, stack panels, taskbar stacks, the Bag, quick look and tips are as see-through as the Windows desktop's own right-click menu, with the same faint edge.
+
 ## 2.6.0 - 2026-12-29
 - Search inside files (Word, Excel, PDF, text): the Contents button in the search box, or always (Settings > Search). Uses Windows' search index; the matches come below those by name.
 - Search results show their full name and path when the mouse rests on them, and the buttons their names.

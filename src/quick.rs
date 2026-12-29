@@ -96,7 +96,7 @@ pub fn show(path: &Path) {
         if !is_open() {
             let hwnd = ui::window(CLASS, "Quick look", WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WS_POPUP, ui::mouse(), proc)?;
             let light = ui::apps_light();
-            ui::acrylic(hwnd, light, if light { 0xD9F3F3F3 } else { 0xD9202020 });
+            ui::acrylic(hwnd, light, ui::menu_tint(light));
             let (ask, asked) = channel();
             let (tx, answers) = channel();
             let h = hwnd.0 as isize;

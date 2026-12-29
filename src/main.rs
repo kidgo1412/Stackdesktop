@@ -1576,6 +1576,7 @@ fn main() -> Result<()> {
                 _ if has("--bars") => check::bars(hwnd, dir, after("--bars").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--groups") => check::groups(hwnd, after("--groups").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--contents") => check::contents(hwnd, after("--contents").map(PathBuf::from).unwrap_or_default()),
+                _ if has("--looks") => check::looks(hwnd, after("--looks").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--ram") => check::ram(),
                 _ if has("--names") => check::names(hwnd, after("--names").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--pins") => check::pins(hwnd, dir, after("--pins").map(PathBuf::from).unwrap_or_default()),
