@@ -38,7 +38,7 @@ pub struct Look {
     right: bool,                     // the name beside the icon, not under it
     font: (HSTRING, f32),
     shadow: (f32, f32), // of the name: blur, strength
-    badge: u32,
+    pub badge: u32,
 }
 
 impl Look {

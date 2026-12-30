@@ -76,6 +76,7 @@ const T_BIN: usize = 10; // the Recycle Bin changed
 const T_SPRING: usize = 11; // files held over the closed folders stack
 const T_UNDIM: usize = 12;
 const T_NAME: usize = 13; // a new folder has reached its place: name it
+const T_ACCENT: usize = 15; // Windows' colours may have changed
 const T_TRIM: usize = 14; // no popup was painted for a while: hand back what that took
 const BIN_ID: u64 = 0; // of its icon; files start at 1
 const BENCH_CYCLES: usize = 3;
@@ -454,11 +455,12 @@ impl App {
     /// The options changed.
     fn apply(&mut self) -> Result<()> {
         let old = std::mem::replace(&mut self.set, settings::get());
-        let look = |s: &Settings| (s.icon_size, s.spacing, s.font_size, s.text_font.clone(), s.shadow_level, s.shadow_blur, s.badge(), (s.text_side, s.edge_gap, s.align_left, s.text_gap, s.text_gap_below, s.stack_rules.clone()), s.one_icon, s.icon_frame, s.english, s.anim_ms);
+        let look = |s: &Settings| (s.icon_size, s.spacing, s.font_size, s.text_font.clone(), s.shadow_level, s.shadow_blur, (s.text_side, s.edge_gap, s.align_left, s.text_gap, s.text_gap_below, s.stack_rules.clone()), s.one_icon, s.icon_frame, s.english, s.anim_ms);
         if old.stack_rules != self.set.stack_rules {
             self.stacks[shell::RECENT + 1..].iter_mut().for_each(|s| s.open = false); // the numbers may mean others now
         }
-        if look(&old) != look(&self.set) {
+        // The badge against what is drawn: Windows' accent colour changes without the options.
+        if look(&old) != look(&self.set) || self.look.badge != self.set.badge() {
             return self.rebuild(self.look.scale);
         }
         self.rescan(true)
@@ -843,6 +845,14 @@ fn report(what: &str, done: Result<()>) {
     }
 }
 
+/// Windows' accent colour may be another one: badges that follow it are drawn again.
+fn accent_changed() {
+    if with(|a| Ok(a.look.badge != a.set.badge())) {
+        settings_changed();
+        taskbar::recolor();
+    }
+}
+
 /// From settings::update.
 pub fn settings_changed() {
     with(|a| a.apply());
@@ -1219,6 +1229,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
                             rescan(true);
                             quick::check();
                         }
+                        T_ACCENT => accent_changed(),
                         T_BIN => with(|a| Ok(a.look_at_bin())),
                         T_TRIM => with(|a| Ok(a.gfx.trim())),
                         T_SPRING => {
@@ -1406,8 +1417,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESUL
             WM_WINDOWPOSCHANGING if on_desktop() => desktop::hold_place(hwnd, &mut *(l.0 as *mut WINDOWPOS)),
             WM_DISPLAYCHANGE | WM_DPICHANGED if on_desktop() => timer(T_FIT, 300),
             WM_SETTINGCHANGE if on_desktop() && w.0 as u32 == SPI_SETWORKAREA.0 => timer(T_FIT, 300),
-            WM_SETTINGCHANGE if on_desktop() => {
-                tray(hwnd, true); // light or dark taskbar
+            WM_SETTINGCHANGE | WM_DWMCOLORIZATIONCOLORCHANGED => {
+                timer(T_ACCENT, 300); // Windows sends several in a row
+                if msg == WM_SETTINGCHANGE && on_desktop() {
+                    tray(hwnd, true); // light or dark taskbar
+                }
                 return DefWindowProcW(hwnd, msg, w, l);
             }
             WM_ENDSESSION if w.0 != 0 && on_desktop() => desktop::show_icons(true),
@@ -1577,6 +1591,7 @@ fn main() -> Result<()> {
                 _ if has("--groups") => check::groups(hwnd, after("--groups").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--contents") => check::contents(hwnd, after("--contents").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--looks") => check::looks(hwnd, after("--looks").map(PathBuf::from).unwrap_or_default()),
+                _ if has("--accent") => check::accent(hwnd),
                 _ if has("--ram") => check::ram(),
                 _ if has("--names") => check::names(hwnd, after("--names").map(PathBuf::from).unwrap_or_default()),
                 _ if has("--pins") => check::pins(hwnd, dir, after("--pins").map(PathBuf::from).unwrap_or_default()),

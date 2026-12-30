@@ -230,6 +230,12 @@ fn mark(folder: &Path, file: PathBuf) {
     }
 }
 
+/// The badges already shown take the colour of now.
+pub fn recolor() {
+    let color = settings::get().taskbar_color();
+    BADGES.with(|b| b.borrow().iter().for_each(|(button, files)| send(Cmd::Badge(button.clone(), files.len(), color))));
+}
+
 fn full_screen() -> bool {
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE)
 }

@@ -1253,3 +1253,16 @@ pub fn looks(hwnd: HWND, shots: PathBuf) -> Result<()> {
     crate::search::close();
     Ok(())
 }
+
+/// --accent: badges drawn in an old accent colour take the one of now when Windows says its colours changed.
+pub fn accent(hwnd: HWND) -> Result<()> {
+    pump(500);
+    crate::settings::update(|s| s.badge_accent = true);
+    for (msg, name) in [(WM_SETTINGCHANGE, "setting change"), (WM_DWMCOLORIZATIONCOLORCHANGED, "colour change")] {
+        with(|a| Ok(a.look.badge = !crate::ui::accent() & 0xFFFFFF)); // as if drawn before the change
+        send(hwnd, msg, 0, 0, 0);
+        pump(700);
+        say(&format!("badge follows the accent colour ({name})"), with(|a| Ok(a.look.badge == crate::ui::accent())));
+    }
+    Ok(())
+}

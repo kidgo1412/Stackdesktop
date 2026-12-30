@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.6.2 - 2026-12-30
+- Badges set to the Windows accent colour, on the desktop and the taskbar, change with it right away.
+
 ## 2.6.1 - 2026-12-29
 - Menus, the search box, stack panels, taskbar stacks, the Bag, quick look and tips are as see-through as the Windows desktop's own right-click menu, with the same faint edge.
 
